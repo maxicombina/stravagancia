@@ -204,12 +204,16 @@ arriba ya no valen aquí; ver docs/garage-vps-handoff.md):
 - **Anillos (garage-050):** terminada el 9 nov en la rama `garage-050-anillos`, con push y
   sin fusionar. El usuario dijo «aun NO merge de nada».
 - **garage-047 (fricciones):** terminada el 21 nov en la rama `garage-047-fricciones`,
-  nacida de Anillos. Tiene los 16 bloques y la verificación de la spec §8, con la suite en
-  verde (3973 + 720). Está **sin commit** desde `91c8acc`.
+  nacida de Anillos: 16 bloques y la verificación de la spec §8, suite 3973 + 720. Commit
+  y push el 21 nov (`ff093a9`), sin fusionar.
+- **garage-053 (posponer una bici o una pieza entera):** terminada el 21 nov en la rama
+  `garage-053-posponer`, nacida de `ff093a9`. El usuario eligió la recomendada en P1–P3;
+  sin migración; B1–B6 y la verificación final, suite 4103 + 720. Commit y push el 22 nov
+  (`f4dbd01`), sin fusionar.
 - **20 nov:** el objetivo semanal y la tendencia entran en garage-051. El orden hasta prod
   no cambia: 047, 053, 051, repaso 052 y despliegue.
 
-Detalle en docs/garage-handoff.md («20–21 nov»).
+Detalle en docs/garage-handoff.md («21–22 nov: garage-053» y «20–21 nov»).
 
 **Migraciones sólo locales, no están en Neon: `0009_maintenancesnooze`,
 `0010_strava_source`, `0011_category_icon`, `0012_elevation_power`.** Docker

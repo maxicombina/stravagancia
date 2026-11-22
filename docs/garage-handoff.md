@@ -34,6 +34,52 @@ dos commits del legado en `main` (`dd607f6`, `45a7cf6`) siguen sin integrar
 - Lo que se haga en el VPS no vuelve al portátil solo: traerlo (bundle, o push que pida el
   usuario) es decisión del usuario.
 
+## 21–22 nov: garage-053 (posponer una bici o una pieza entera) terminada en su rama, con commit y push
+
+- **Commit y push el 22 nov** a petición del usuario («si dale»): `f4dbd01` en
+  `garage-053-posponer` (también en `origin`), sin fusionar. Esta documentación, en el
+  commit siguiente de `garage`.
+
+- **garage-047, con commit y push** a petición del usuario («si hazlo ahora commit y push
+  de todo»): `ff093a9` en `garage-047-fricciones`, sin fusionar. Esta documentación, en
+  `e07754a` de `garage`.
+- **Dónde.** Rama `garage-053-posponer` en `../stravagancia-garage-053`, nacida de
+  `garage-047-fricciones` en `ff093a9`. Entorno fuera del repo en
+  `~/.cache/garage-vps/garage-053/`: `demo-restart` (127.0.0.1:8770), `garage-demo` (base
+  `stravagancia_test_demo_053`, clonada de la de 047), `suite-gate`, `snap` y
+  `capture.mjs`. El 8768 (Anillos) y el 8769 (047) no se tocan.
+- **Spec** `.claude/specs/2026-11-21-garage-posponer-bici-componente-spec.md`: un agente
+  Opus la escribió y otros dos la criticaron en 2 rondas (14 + 9 hallazgos, todos
+  aplicados). Lo que hace ProBikeGarage salió de su aplicación web pública, sólo con GET y
+  sin crear nada allí; lo que decide su servidor no se sabe (§2). **El usuario eligió la
+  recomendada en P1, P2 y P3:** posponer la bici trata igual lo ya pospuesto pieza a pieza
+  (vuelve a contar desde ahora) y «Dejar de posponer todo» cierra todo lo abierto en su
+  alcance; sólo se pospone lo que avisa ahora, incluida la vida útil; una bici con todo
+  pospuesto muestra «N avisos pospuestos». **Sin migración.**
+- **Hecho.** Bloques B1–B6 (workflows `wf_9f40c8ca-744`, `wf_d8910ad1-eb2`,
+  `wf_fae07563-605` y `wf_47a0b896-238`; Opus en serie, pruebas primero, mutaciones a
+  mano, revisión adversarial y suite al cerrar cada bloque). Suite final `4103 passed, 720
+  subtests`, 0 fallos (antes 3973); `check` y `makemigrations --check` limpios. Resumen por
+  bloque, mutaciones y desviaciones en la spec §13; notas en `bd show garage-053`.
+- **Verificación final** (agente Opus sin edición): 192 capturas del estado inicial y 72
+  con Gravel pospuesta, con 0 desbordes, 0 errores de consola y 0 fallos de red; con CDP,
+  ningún elemento sale de su tarjeta a 320 y 390 px. Extremo a extremo en el navegador:
+  posponer Gravel una semana, el chip en la ficha y en Garaje, el Taller, la página de la
+  rueda, «Dejar de posponer todo» y el aviso de lista cambiada (D8). La página de una sola
+  regla sale idéntica byte a byte a la de `ff093a9`. Fugas en las 3055 líneas añadidas: 0.
+- **Datos ficticios** en `stravagancia_test_demo_053`: 9 aplazamientos cerrados de `demo`
+  (4 de los bloques y 5 de la verificación), 0 abiertos; la intervención de prueba se
+  borró.
+- **Para garage-052:** las desviaciones de la spec §13 (la prueba de guarda de B1, el chip
+  en dos líneas a 320 px, el sitio de los errores de la página) y las decisiones D4–D20
+  marcadas [052]. **Para garage-023:** posponer en bloque cuesta unas 41 consultas por
+  aviso (B2-R1-01); medir la latencia contra la base de producción al desplegar.
+- **Sin verificar:** un teléfono real, los datos reales del usuario, dos pestañas pulsando
+  a la vez de verdad y lo que ProBikeGarage no enseña.
+- **Siguiente.** garage-051, en una rama nueva nacida de `f4dbd01`, con el objetivo semanal y la
+  tendencia (spec con TDD antes de código; lleva la migración `0013` y una nueva descarga
+  de Strava que hace el usuario). Sigue vigente «aun NO merge de nada».
+
 ## 20–21 nov: garage-047 terminada en su rama, sin commit
 
 - **Hecho.** Retomado el 20 nov («dale, seguí») con el mismo script de bloques, en dos

@@ -1,12 +1,48 @@
 {
- "updated_at": "2026-11-21T00:16:28+00:00",
- "focus": "garage-047 (fricciones de UI) TERMINADA el 21 nov en la rama garage-047-fricciones (../stravagancia-garage-047, servidor 8769), nacida de garage-050-anillos: 16 de 16 bloques y verificación final de la spec §8, sin commit desde la pausa (41 archivos); commit y push cuando el usuario lo pida; sin fusionar. Siguiente: garage-053. Orden hasta prod (3–4 nov, confirmado el 20 nov): garage-047, garage-053, garage-051, repaso garage-052, despliegue garage-023.",
+ "updated_at": "2026-11-22T09:52:17+00:00",
+ "focus": "garage-053 (posponer una bici o una pieza entera) TERMINADA el 21 nov en la rama garage-053-posponer (../stravagancia-garage-053, servidor 8770), nacida de garage-047-fricciones en ff093a9 (047 con commit y push; sin fusionar). B1–B6 y verificación final; suite 4103 + 720; sin migración; Commit y push el 22 nov a petición del usuario (f4dbd01), sin fusionar. Sin merge de nada hasta que el usuario lo pida. Siguiente: garage-051 (con objetivo semanal y tendencia; spec antes de código), después repaso garage-052 y despliegue garage-023 el último.",
  "agents": [
   {
    "name": "Claude Opus 5.5 (sesión principal)",
    "role": "orquestación, documentación, Beads y verificación",
    "status": "activa; sin agentes en marcha",
-   "task": "garage-047"
+   "task": "garage-053"
+  },
+  {
+   "name": "Agente Opus: verificación final de garage-053 (spec §10.5 y §10.6)",
+   "role": "capturas de todo, CDP de desbordes por tarjeta, extremo a extremo con escritura sólo en la base ficticia de 053, fugas de toda la rama; sin edición",
+   "status": "terminado 21 nov 2026: sin defectos; 264 capturas con 0 desbordes, 0 consola, 0 red; extremo a extremo y D8 en la base ficticia de 053; fugas 0",
+   "task": "garage-053"
+  },
+  {
+   "name": "Workflow Opus de los bloques de garage-053 (wf_47a0b896-238: B6)",
+   "role": "documentación (garage-domain, comparación con ProBikeGarage, formato de exportación), revisión y suite al cerrar; sin commits",
+   "status": "terminado 21 nov 2026: B6 hecho; suite 4103 passed, 720 subtests, 0 fallos",
+   "task": "garage-053"
+  },
+  {
+   "name": "Workflow Opus de los bloques de garage-053 (wf_fae07563-605: B4, B5)",
+   "role": "entradas desde las fichas y chip «N avisos pospuestos»: pruebas primero, mutaciones, hasta 3 rondas de revisión, suite al cerrar; sin commits",
+   "status": "terminado 21 nov 2026: B4 y B5 hechos; suite 4103 passed, 720 subtests, 0 fallos",
+   "task": "garage-053"
+  },
+  {
+   "name": "Workflow Opus de los bloques de garage-053 (wf_d8910ad1-eb2: B3)",
+   "role": "página «Posponer avisos»: implementación con pruebas primero y mutaciones, hasta 3 rondas de revisión, suite al cerrar; sin commits",
+   "status": "terminado 21 nov 2026: B3 hecho; suite 4054 passed, 720 subtests, 0 fallos; mutaciones 53/53",
+   "task": "garage-053"
+  },
+  {
+   "name": "Workflow Opus de los bloques de garage-053 (wf_9f40c8ca-744, en serie: B1, B2; relanzado tras wf_c197acaa-66a, cortado en las mutaciones de B1)",
+   "role": "implementación con pruebas primero y mutaciones, hasta 3 rondas de revisión, suite al cerrar; sin commits",
+   "status": "terminado 21 nov 2026: B1 y B2 hechos; suite 4021 passed, 720 subtests, 0 fallos; mutaciones 10/10 (B1) y 46/46 (B2)",
+   "task": "garage-053"
+  },
+  {
+   "name": "Workflow Opus de la spec de garage-053 (wf_d240cccc-2f1, en serie)",
+   "role": "spec y dos rondas de crítica adversarial; sin código",
+   "status": "terminado 21 nov 2026: 14 + 9 hallazgos aplicados; el usuario eligió la recomendada en P1–P3 (sin migración)",
+   "task": "garage-053"
   },
   {
    "name": "Agente Opus: verificación final de garage-047 (spec §8.4 y §8.5)",
@@ -124,14 +160,14 @@
   }
  ],
  "validation": {
-  "tests": 3973,
-  "passed": 3973,
+  "tests": 4103,
+  "passed": 4103,
   "failed": 0,
   "skipped": 0,
   "subtests": 720,
   "postgres": "17.11 · local desechable (55434, VPS)",
-  "checked_at": "2026-11-20T23:49:21+00:00",
-  "report": "log de la suite en el VPS, fuera del repo (suite-B14.log); rama garage-047-fricciones tras el bloque B14, sin commit; check y makemigrations --check limpios"
+  "checked_at": "2026-11-21T18:58:44+00:00",
+  "report": "log de la suite en el VPS, fuera del repo (suite-B6.log); rama garage-053-posponer tras el bloque B6, hoy commit f4dbd01; check y makemigrations --check limpios"
  },
  "not_applicable": [
   "garage-013",

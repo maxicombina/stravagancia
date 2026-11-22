@@ -54,7 +54,7 @@
       <span class="glyph accent"><svg class="ic"><use href="#i-bike"/></svg></span>
       <span><span class="entry-name bike-name">{{ entry.bike.name }}</span>
         <span class="entry-sub"><span class="nowrap">{{ entry.moving_time_s|hours }} h</span>{% if entry.elevation_gain_m is not None %} · <span class="nowrap">↑ {% if entry.no_elevation %}≥ {% endif %}{{ entry.elevation_gain_m|metric_m }}</span>{% endif %}</span>
-        <span class="entry-sub">{% if entry.worst %}<span class="chip st-{{ entry.worst }}"><svg class="ic xs" aria-hidden="true"><use href="#i-{{ entry.worst|state_icon }}"/></svg>{% if entry.alerts == 1 %}1 aviso<span class="sr-only">: {{ entry.worst|state_word }}</span>{% else %}{{ entry.alerts }} avisos<span class="sr-only">, el más grave: {{ entry.worst|state_word }}</span>{% endif %}</span>{% else %}<span class="chip">Sin avisos</span>{% endif %}</span></span>
+        <span class="entry-sub">{% if entry.worst %}<span class="chip st-{{ entry.worst }}"><svg class="ic xs" aria-hidden="true"><use href="#i-{{ entry.worst|state_icon }}"/></svg>{% if entry.alerts == 1 %}1 aviso<span class="sr-only">: {{ entry.worst|state_word }}</span>{% else %}{{ entry.alerts }} avisos<span class="sr-only">, el más grave: {{ entry.worst|state_word }}</span>{% endif %}</span>{% elif entry.snoozed %}<span class="chip st-snoozed"><svg class="ic xs" aria-hidden="true"><use href="#i-clock"/></svg>{% if entry.snoozed == 1 %}1 aviso pospuesto{% else %}{{ entry.snoozed }} avisos pospuestos{% endif %}</span>{% else %}<span class="chip">Sin avisos</span>{% endif %}</span></span>
       <span class="big"><b class="odo">{{ entry.distance_m|km }}</b><small>km registrados</small></span>
     </a></li>
     {% empty %}

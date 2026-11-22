@@ -34,6 +34,7 @@
   {% include "garage/_snooze_note.html" %}
 </section>{% endwith %}
 {% endfor %}
+{% if bulk_snooze %}<p><a class="link solo" href="{% url 'garage:item-snooze' object.pk %}"><svg class="ic sm"><use href="#i-clock"/></svg>{% if bulk_snooze == "parts" %}Posponer sus avisos y los de sus piezas{% elif bulk_snooze == "own" %}Posponer todos sus avisos de una vez{% else %}Cambiar o dejar de posponer todo{% endif %}</a></p>{% endif %}
 {% if not wears %}<p class="note">Sin otras reglas de mantenimiento. <a href="{% url 'garage:maintenance-rule-create' %}?item={{ object.pk }}">Crear regla</a></p>{% else %}<p class="note"><a class="link solo" href="{% url 'garage:maintenance-rule-create' %}?item={{ object.pk }}">Crear otra regla</a></p>{% endif %}
 
 <section class="sec card" aria-labelledby="usage-title">

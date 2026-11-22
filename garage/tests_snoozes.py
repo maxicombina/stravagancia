@@ -278,6 +278,26 @@ class TestForm:
         assert presets(rule)["tenth"][1] == {"distance_m": Decimal("3000000.050"), "moving_time_s": Decimal("0.500"), "ride_count": 1,
                                              "calendar_days": 37}
 
+    def test_presets_are_fresh_for_every_caller(self, garage):
+        """1 semana, 2 semanas and 1 mes are 7, 14 and 30 days for every rule; changing one rule's presets
+        reaches neither the presets already handed out for another rule nor any later call."""
+        days = {"week": ("1 semana", {"calendar_days": 7}), "fortnight": ("2 semanas", {"calendar_days": 14}),
+                "month": ("1 mes", {"calendar_days": 30})}
+        chain, cleats = rule_of(garage, "chain"), rule_of(garage, "cleats")
+        held = presets(cleats)
+        options = presets(chain)
+        options["week"][1]["calendar_days"] = 1
+        options["fortnight"][1].clear()
+        options["month"][1]["distance_m"] = Decimal(5)
+        options["tenth"][1]["distance_m"] = Decimal(1)
+        del options["week"]
+        options["fortnight"] = ("otro", {"calendar_days": 2})
+        for fresh in (held, presets(cleats), presets(chain)):
+            assert list(fresh) == ["week", "fortnight", "month", "tenth"]
+            assert {key: fresh[key] for key in days} == days
+        assert presets(chain)["tenth"][1] == {"distance_m": Decimal("42000.000"), "calendar_days": 30}
+        assert held["tenth"][1] == {"calendar_days": 10}
+
 
 def snooze_url(rule):
     return reverse("garage:maintenance-rule-snooze", args=[rule.pk])

@@ -89,6 +89,8 @@ urlpatterns += [
     path('maintenance/maintenance-rule/<uuid:pk>/snooze/', snooze_views.snooze_edit, name='maintenance-rule-snooze'),
     path('maintenance/events/<uuid:target_pk>/photos/new/', photo_views.photo_upload, {"kind": "service-event"}, name='service-event-photo-create'),
 ]
+for kind, plural in [("bike", "bikes"), ("item", "items")]:  # a bike or a piece and what it carries, at once (garage-053)
+    urlpatterns.append(path(plural + '/<uuid:pk>/snooze/', snooze_views.target_snooze, {"kind": kind}, name=kind + '-snooze'))
 for kind in maintenance_views.KINDS:
     urlpatterns += [
         path('maintenance/' + kind + '/new/', maintenance_views.maintenance_edit, {'kind': kind}, name=kind + '-create'),

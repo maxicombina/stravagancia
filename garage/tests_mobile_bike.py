@@ -142,7 +142,56 @@ class TestHeaderBadge:
 
     def test_a_snoozed_rule_does_not_count(self, garage, client):
         snooze_rule(garage.owner, on_bike(garage, garage.gravel, "due"), calendar_days=3)
-        assert visible_text(self.badge(client, garage, garage.gravel)) == "Sin avisos"
+        assert visible_text(self.badge(client, garage, garage.gravel)) == "1 aviso pospuesto"  # garage-053 D16: no longer «Sin avisos»
+
+    def test_all_snoozed_is_the_snoozed_chip(self, garage, client):
+        """garage-053 D16: nothing needs attention, but something is postponed."""
+        snooze_rule(garage.owner, on_bike(garage, garage.gravel, "due"), calendar_days=3)
+        badge = self.badge(client, garage, garage.gravel)
+        assert visible_text(badge) == accessible_text(badge) == "1 aviso pospuesto"
+        assert classes(badge) == ["chip", "st-snoozed"] and uses(badge) == ["#i-clock"]
+        assert len(find_all(badge, "svg", aria_hidden="true")) == len(find_all(badge, "svg")) == 1
+
+    def test_two_snoozed_are_plural(self, garage, client):
+        snooze_rule(garage.owner, on_bike(garage, garage.gravel, "due"), calendar_days=3)
+        snooze_rule(garage.owner, on_bike(garage, garage.gravel, "soon", name="Otra"), calendar_days=3)
+        badge = self.badge(client, garage, garage.gravel)
+        assert visible_text(badge) == accessible_text(badge) == "2 avisos pospuestos" and "st-snoozed" in classes(badge)
+
+    def test_what_needs_attention_wins_over_what_is_snoozed(self, garage, client):
+        snooze_rule(garage.owner, on_bike(garage, garage.gravel, "due"), calendar_days=3)
+        on_bike(garage, garage.gravel, "soon", name="Otra")
+        badge = self.badge(client, garage, garage.gravel)
+        assert visible_text(badge) == "1 aviso" and accessible_text(badge) == "1 aviso: Próximo"
+        assert "st-soon" in classes(badge) and "st-snoozed" not in classes(badge)
+
+    @pytest.mark.parametrize("case", ["ahead_of_time", "used_up"])
+    def test_a_snooze_that_hides_nothing_is_not_the_snoozed_chip(self, garage, client, case):
+        if case == "ahead_of_time":
+            snooze_rule(garage.owner, on_bike(garage, garage.gravel, "current"), calendar_days=30)
+            expected = "Sin avisos"
+        else:
+            snooze_rule(garage.owner, on_bike(garage, garage.gravel, "due"), calendar_days=3, at=days_ago(5))
+            expected = "1 aviso"
+        badge = self.badge(client, garage, garage.gravel)
+        assert visible_text(badge) == expected and "st-snoozed" not in classes(badge)
+
+    def test_a_snoozed_piece_inside_a_mounted_piece_counts(self, garage, client):
+        create_installation(garage.owner, item=garage.shoes, bike=garage.gravel, parent_item=None, started_at=at(1), ended_at=None, slot=None)
+        snooze_rule(garage.owner, MaintenanceRule.objects.get(owner=garage.owner, item=garage.cleats), calendar_days=3)
+        assert visible_text(self.badge(client, garage, garage.gravel)) == "1 aviso pospuesto"
+
+    def test_the_snoozed_chip_says_the_same_as_the_row_in_garaje(self, garage, client):
+        snooze_rule(garage.owner, on_bike(garage, garage.gravel, "due"), calendar_days=3)
+        snooze_rule(garage.owner, on_bike(garage, garage.gravel, "review", name="Otra"), calendar_days=3)
+        create_installation(garage.owner, item=garage.shoes, bike=garage.gravel, parent_item=None, started_at=at(1), ended_at=None, slot=None)
+        snooze_rule(garage.owner, MaintenanceRule.objects.get(owner=garage.owner, item=garage.cleats), calendar_days=3)
+        badge = self.badge(client, garage, garage.gravel)
+        section = find_all(parse(client.get(reverse("garage:index")).content.decode()), "section", aria_labelledby="bikes-title")[0]
+        row = find_all(section, "a", href=reverse("garage:bike-detail", args=[garage.gravel.pk]))[0]
+        other = find_all(row, "span", cls="chip")[0]
+        assert accessible_text(badge) == accessible_text(other) == "3 avisos pospuestos"
+        assert (classes(badge), uses(badge)) == (classes(other), uses(other))
 
     def test_no_data_and_calm_rules_do_not_count(self, garage, client):
         on_bike(garage, garage.gravel, "nodata")

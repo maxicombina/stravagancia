@@ -19,6 +19,13 @@ WHOLE_MESSAGES = {"invalid": "Introduce un número entero.", "min_value": "Debe 
                   "max_value": "Valor fuera del intervalo admitido."}
 DEFAULT_DAYS = 30
 MAX_DAYS = 36500
+# {key: (label, amounts)}: the one-tap snoozes common to every rule. Read through
+# presets(rule) or target_presets(), which hand out fresh copies so no caller can change them.
+DAY_PRESETS = {"week": ("1 semana", {"calendar_days": 7}), "fortnight": ("2 semanas", {"calendar_days": 14}),
+               "month": ("1 mes", {"calendar_days": 30})}
+# (label, detail) of «tenth» for a bike or a piece at once (garage-053): each rule takes its own, so no figure.
+EACH_TENTH = ("10 % de cada regla",
+              "de sus km, horas, salidas, días o desnivel, redondeado hacia arriba; 30 días como máximo si la regla no tiene días")
 
 
 def _ceil(value, quantum):
@@ -34,8 +41,7 @@ def presets(rule):
     days and metres of elevation, at least 1); without a days threshold it keeps
     the 30-day maximum.
     """
-    options = {"week": ("1 semana", {"calendar_days": 7}), "fortnight": ("2 semanas", {"calendar_days": 14}),
-               "month": ("1 mes", {"calendar_days": 30})}
+    options = {key: (label, dict(amounts)) for key, (label, amounts) in DAY_PRESETS.items()}
     tenth = {}
     if rule.distance_m is not None:
         tenth["distance_m"] = _ceil(Decimal(rule.distance_m) / 10, Decimal("0.001"))
@@ -47,6 +53,17 @@ def presets(rule):
     if getattr(rule, "elevation_gain_m", None) is not None:
         tenth["elevation_gain_m"] = max(Decimal(1), _ceil(Decimal(rule.elevation_gain_m) / 10, Decimal(1)))  # whole metres, as the form
     options["tenth"] = ("10 % de la regla", tenth)
+    return options
+
+
+def target_presets():
+    """{key: (label, amounts)}: one-tap snoozes of a bike or a piece at once (garage-053).
+
+    The day ones are common to every alert; «tenth» has no amounts (None): each
+    rule takes its own, as presets(rule) gives it.
+    """
+    options = {key: (label, dict(amounts)) for key, (label, amounts) in DAY_PRESETS.items()}
+    options["tenth"] = (EACH_TENTH[0], None)
     return options
 
 

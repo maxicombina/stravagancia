@@ -9,7 +9,7 @@
   <div><h1>{{ object.name }}</h1>
     <p class="lede">{% if object.brand or object.model %}{{ object.brand }} {{ object.model }} · {% endif %}{% if object.retired_at %}Retirada el {% local_date object.retired_at %}{% elif object.acquired_on %}Desde {{ object.acquired_on|date:"Y" }}{% else %}En uso{% endif %}</p>
     {% if not cover %}<a class="link solo" href="{% url 'garage:bike-photo-create' object.pk %}"><svg class="ic sm"><use href="#i-camera"/></svg>Añadir foto</a>{% endif %}
-    {% if attention %}{% with worst=attention.0.wear %}<span class="chip st-{{ worst.state }}"><svg class="ic xs" aria-hidden="true"><use href="#i-{{ worst.icon }}"/></svg>{% if attention|length == 1 %}1 aviso<span class="sr-only">: {{ worst.word }}</span>{% else %}{{ attention|length }} avisos<span class="sr-only">, el más grave: {{ worst.word }}</span>{% endif %}</span>{% endwith %}{% else %}<span class="chip">Sin avisos</span>{% endif %}</div>
+    {% if attention %}{% with worst=attention.0.wear %}<span class="chip st-{{ worst.state }}"><svg class="ic xs" aria-hidden="true"><use href="#i-{{ worst.icon }}"/></svg>{% if attention|length == 1 %}1 aviso<span class="sr-only">: {{ worst.word }}</span>{% else %}{{ attention|length }} avisos<span class="sr-only">, el más grave: {{ worst.word }}</span>{% endif %}</span>{% endwith %}{% elif snoozed %}<span class="chip st-snoozed"><svg class="ic xs" aria-hidden="true"><use href="#i-clock"/></svg>{% if snoozed|length == 1 %}1 aviso pospuesto{% else %}{{ snoozed|length }} avisos pospuestos{% endif %}</span>{% else %}<span class="chip">Sin avisos</span>{% endif %}</div>
 </header>
 </div>
 <div class="main-col">
@@ -31,6 +31,7 @@
   {% if snoozed %}<h3 class="sub-h">Pospuestos</h3><ul class="rows">{% for alert in snoozed %}{% include "garage/_wear_row.html" with here=object.pk %}{% endfor %}</ul>{% endif %}
   {% if calm %}<details class="more"><summary>{{ calm|length }} {% if calm|length == 1 %}regla en curso, al día o sin datos{% else %}reglas en curso, al día o sin datos{% endif %}</summary>
     <ul class="rows">{% for alert in calm %}{% include "garage/_wear_row.html" with here=object.pk %}{% endfor %}</ul></details>{% endif %}
+  {% if attention or any_snooze %}<p><a class="link solo" href="{% url 'garage:bike-snooze' object.pk %}"><svg class="ic sm"><use href="#i-clock"/></svg>{% if attention %}Posponer avisos de la bici{% else %}Cambiar o dejar de posponer todo{% endif %}</a></p>{% endif %}
 </section>
 
 <section class="panel" aria-labelledby="chart-title">

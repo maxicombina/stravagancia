@@ -182,12 +182,32 @@ def item_dashboard(request, item, children=()):
     lifecycle = item_lifecycles(request.user, [item], at=now)[item.pk]
     previous, previous_more = ((), 0) if parts else _previous_parts(children, at=now)
     return {'wears': wears, 'lifecycle': lifecycle, 'life': next((w for w in wears if is_life(w.rule)), None),
+            'bulk_snooze': _bulk_snooze(item, wears, worst, [due for due in dues if due.rule.item_id in part_ids], at=now),
             'parts': [{'mount': mount, 'wear': worst.get(mount.item_id)} for mount in parts],
             'previous_parts': previous, 'previous_more': previous_more,
             'stats': row, 'usage_current': report.materialization_current, 'monthly': series,
             'chart': line_chart(series.buckets), 'mounts': mounts, 'current_mount': current,
             'interventions': _with_previous(row.interventions if row else ()), 'user_tz': zone,
             'back_url': reverse('garage:index'), 'back_label': 'Garaje'}
+
+
+def _bulk_snooze(item, wears, worst, part_dues, *, at):
+    """Which line of the item screen leads to its page «Posponer avisos» (garage-053, spec §6.3), from what it read.
+
+    "parts": a part mounted directly in it needs attention; "own": two or more of its own alerts do (with one,
+    its panel already has «Posponer aviso»); "postponed": a snooze applies to a rule of a direct part, or to two
+    or more of its own (also ahead of time or still to calculate: what the page shows under «Pospuesto ahora»);
+    None otherwise, and always for a retired item (D18). Deeper parts are left out: the page has them all.
+    """
+    if item.retired_at is not None and item.retired_at <= at:
+        return None
+    if any(part_wear.needs_attention for part_wear in worst.values()):
+        return "parts"
+    if sum(item_wear.needs_attention for item_wear in wears) >= 2:
+        return "own"
+    if any(due.snooze is not None for due in part_dues) or sum(item_wear.snooze is not None for item_wear in wears) >= 2:
+        return "postponed"
+    return None
 
 
 PREVIOUS_PARTS = 5
@@ -273,6 +293,8 @@ def bike_dashboard(request, bike):
     return {'attention': [HomeAlert(item_wear, place(item_wear)) for item_wear in wears if item_wear.needs_attention],
             'snoozed': [HomeAlert(item_wear, place(item_wear)) for item_wear in wears if item_wear.state == 'snoozed'],
             'calm': [HomeAlert(item_wear, place(item_wear)) for item_wear in wears if not item_wear.needs_attention and item_wear.state != 'snoozed'],
+            # A snooze applies to some rule (also ahead of time or still to calculate): its page can change or end it (garage-053).
+            'any_snooze': any(item_wear.snooze is not None for item_wear in wears),
             'mounted': [{'mount': m, 'nested': m.bike_id is None, 'wear': worst.get(m.item_id)} for m in mounted],
             'totals': totals, 'monthly': series, 'chart': line_chart(series.buckets),
             'recent': list(rides.order_by('-started_at', '-pk')[:RECENT_RIDES]),

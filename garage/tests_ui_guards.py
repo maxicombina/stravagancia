@@ -346,6 +346,10 @@ class TightRoomTests(SimpleTestCase):
         # Up to 150 characters and no spaces, like a brand or a model: 40 of them widened the page by 89 px at 320 px, and 150 by 861 px at 1280 px in a bike's column.
         self.assertEqual(contrast.declared(stylesheet(), ".page dd").get("overflow-wrap"), "anywhere")
 
+    def test_the_chip_of_a_bike_header_can_go_on_to_a_second_line(self):
+        # garage-053 D16: at 320 px, «2 avisos pospuestos» on one line ran 9 px past the header's card, and took the line above with it.
+        self.assertEqual(contrast.declared(stylesheet(), ".bike-hero .chip").get("white-space"), "normal")
+
 
 
 class FieldRowTests(SimpleTestCase):

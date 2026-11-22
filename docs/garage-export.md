@@ -24,6 +24,15 @@ aplazamiento siga activo: agotarse o dejar de valer (otra referencia) se calcula
 `reference_event_id` es la intervención que era referencia al posponer y puede
 no existir ya; `rule_id` siempre es una regla propia exportada.
 
+Posponer una bici o una pieza entera (garage-053, 21 nov 2026) no cambia el
+formato ni `version: 1`: crea una fila de `snoozes` por aviso pospuesto, cada
+una con la referencia de su regla. Las filas que se pospusieron de una vez
+comparten el inicio (`started_at`) y la nota (`notes`) y, salvo con el atajo del
+10 %, las cantidades (con él, cada regla lleva las suyas). Nada en la
+exportación dice qué filas se pospusieron juntas. «Dejar de posponer todo» da el
+mismo `ended_at` a todas las filas abiertas de las reglas de esa bici o pieza y
+de lo montado en ella en ese momento, se pospusieran juntas o no.
+
 Ampliación aditiva de garage-030 (18 oct 2026, sin cambiar `version: 1`): `sources`
 admite `source_kind: strava` y añade las columnas `external_id` (id de la
 actividad de Strava; nulo en FIT), `gear_id` (bici de Strava observada; vacío en

@@ -7,6 +7,13 @@ estado de Garage tras garage-034 a garage-038. Garage está pensado para uso
 personal y de algunos amigos (iPhone y Android, como web instalable), sin
 suscripción, y **todavía no está desplegado**: hoy funciona en local.
 
+Actualización del 21 nov 2026 (garage-053): la fila «Posponer» de la comparación
+describe el estado del 21 nov, con posponer una bici o un componente entero de
+una vez, que era el punto 7 de «Lo que aún falta» y ya está hecho. El resto del
+documento conserva el estado del 18 oct: por eso la fila «Desnivel, potencia,
+cadencia» aún da el desnivel por pendiente, aunque «Posponer» ya lo cuenta
+(garage-037).
+
 ## En una frase
 
 Garage ya iguala o supera a ProBikeGarage en el taller (reglas, vida útil,
@@ -25,7 +32,7 @@ garage-037) y los avisos fuera de la app (garage-027, por definir).
 | Historial de montajes | Intercambios con fechas; impide solapes en el mismo destino y montar en retirados | Períodos sin solapes garantizados por PostgreSQL, posiciones exclusivas (rueda delantera/trasera, disco), traspasos, reemplazo atómico, períodos inactivos al reactivar | **Garage** |
 | **Intervalos de servicio** | Un tipo por intervalo (km, tiempo en movimiento, tiempo transcurrido, actividades, desnivel con Premium); repetir o no | Una regla con km, horas, salidas y días **a la vez, vence con lo primero que llegue**; aviso al 90 %; siempre se repite | **Garage** (salvo desnivel e intervalos de una sola vez) |
 | **Vida útil** | Intervalo de servicio genérico | De primera clase (garage-033): km, horas y tiempo en días/meses/años, sugerencias por pieza, inicio por defecto; **la pieza nueva la hereda al reemplazar** (casilla marcada por defecto) | **Garage** |
-| Posponer | Por tipo y cantidad, en bici, componente o intervalo | Por regla (garage-034), km/horas/salidas/días **lo primero que llegue**, siempre con máximo de días, atajos de un toque; termina sola con una intervención (también con fecha anterior) y nunca oculta un aviso con uso desconocido | Garage por regla y honestidad; ProBikeGarage permite posponer una bici entera de una vez |
+| Posponer | Por tipo y cantidad, en bici, componente o intervalo; sólo si algo vence o vencerá pronto | Por regla (garage-034) o, desde garage-053, una bici o una pieza con todo lo que lleva dentro de una vez: lo que avisa en ese momento, también la vida útil, en una lista visible antes de guardar (si cambia entre ver y guardar, no se guarda nada); km/horas/salidas/desnivel/días **lo primero que llegue**, siempre con máximo de días, y atajos de un toque (1 semana, 2 semanas, 1 mes o el 10 % de cada regla); un aplazamiento por aviso, que termina solo con lo primero que llegue o con su intervención (también con fecha anterior) y nunca oculta un aviso con uso desconocido; «Dejar de posponer todo» en la bici o la pieza; una bici sin otros avisos dice cuántos tiene pospuestos | **Garage** (lo que ProBikeGarage hace al desmontar, mover, retirar o intervenir lo pospuesto no se sabe) |
 | Registrar un servicio | Varios componentes e intervalos en un registro, adjuntos | Intervención principal + «También en esta visita» (una por regla marcada, misma fecha y nota); fecha y hora local, coma decimal, **importe y moneda**, fotos, lecturas | Empate; Garage guarda el coste |
 | Uso en cada servicio | Uso acumulado y diferencia con el anterior | «Desde la anterior» y «hasta la siguiente / desde entonces» en cada intervención (garage-036), con mínimo «≥» o lectura | Empate (Garage no guarda el acumulado de toda la vida en cada una; lo muestra aparte) |
 | **Comparar piezas** | No se observó | «Cuánto dura cada uno» por categoría (garage-036): km de toda su vida (con lecturas) o lo registrado, días montado (el material que no se monta, desde el inicio de uso o la compra), retirados incluidos | **Garage** |
@@ -68,10 +75,9 @@ garage-037) y los avisos fuera de la app (garage-027, por definir).
 5. Fotos en un bucket real (garage-010, espera la credencial), otros adjuntos y
    foto de portada.
 6. Catálogo de componentes y alta guiada de una bici.
-7. Posponer una bici o un componente entero de una vez.
-8. Potencia, cadencia, temperatura, velocidad, energía, mapa, y medias y máximos
+7. Potencia, cadencia, temperatura, velocidad, energía, mapa, y medias y máximos
    por salida.
-9. Detalles: intervalos de una sola vez, bici por defecto, cantidad de piezas,
+8. Detalles: intervalos de una sola vez, bici por defecto, cantidad de piezas,
    etiquetas por tipo de actividad (Garage usa perfiles por deporte).
 
 Fuera de alcance por las reglas del proyecto: cobros y suscripciones, apps de

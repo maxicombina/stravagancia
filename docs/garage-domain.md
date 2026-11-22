@@ -439,6 +439,79 @@ pendiente de calcular. Motivo: las fuentes antiguas (FIT anterior a
 el aviso demasiado tiempo. Alcanzada, se nombra exacta («500 m de desnivel»); lo
 que queda se presenta «como máx. ↑ 200 m».
 
+## 14 ter. Posponer una bici o una pieza entera (garage-053)
+
+Sin migración ni modelo nuevo (decisión del usuario del 21 nov 2026). Posponer
+una bici o una pieza (`snooze_target`) crea, en una sola transacción, bajo el
+bloqueo del propietario y con un único inicio (por defecto, el «ahora» leído
+tras tomarlo; nunca futuro), **un `MaintenanceSnooze` ordinario por cada aviso
+que cubre**, cada uno con `snooze_rule` y las reglas de §14 bis: referencia
+guardada, sin solapes, como mucho uno abierto por regla. Nada recuerda qué se
+pospuso junto; el cálculo, la presentación de cada aviso y la exportación no
+cambian. Todo o nada: si una regla falla, no se guarda ninguna y el error lleva
+delante «{objeto} · {regla}: » (la regla «Sustitución» de una pieza, como «Vida
+útil»).
+
+**Alcance.** El de «También en esta visita» y retirar con lo montado
+(`parts._scope` y `_rules`, en el instante del inicio): en una bici, sus reglas
+y las de todo lo montado en ella, a cualquier profundidad; en una pieza, las
+suyas y las de lo que lleva dentro, nunca las de la bici en que está. Sin
+retirados (retirada en ese instante o antes; una retirada programada para
+después no cuenta).
+
+**Qué cubre: lo que avisa ahora, como foto fija.** Las reglas del alcance cuyo
+estado real requiere atención (vencido, revisar o próximo), también la vida
+útil, estén o no pospuestas ya. No se pospone lo que está en curso, al día o
+sin datos. Un aviso con un registro abierto (activo, agotado, sin calcular, por
+revisar o sin efecto tras una intervención) vuelve a contar desde ahora: ese
+registro se cierra en el inicio y se crea otro. Uno pospuesto por adelantado
+(su regla ahora no avisa) no se toca. Cantidades: las mismas para todos (km,
+horas, salidas, desnivel y días, lo primero que llegue; la interfaz exige días)
+o, con el atajo «10 % de cada regla», el «10 % de la regla» de cada una
+(`presets`); la nota, la misma. Cada aviso cuenta desde el inicio con sus
+propios hechos, como en §14 bis.
+
+**Lista vista y lista al guardar.** La página manda los id de lo que enseña
+(`shown_rules`). Al guardar se vuelve a calcular bajo el bloqueo y en el
+instante del inicio; si el conjunto difiere (los duplicados no cuentan),
+`ScopeChanged` y no se guarda nada, también si la lista se ha vaciado. Sólo con
+la misma lista vacía se responde «Nada que posponer». Un destino retirado se
+rechaza antes de comparar.
+
+**Cómo termina.** Cada aviso termina por su cuenta, como en §14 bis: con lo
+primero que llegue de sus cantidades (con las mismas, el máximo de días los
+termina a todos a la vez) o con una intervención en su regla, que libera sólo
+ésa; agotarse se calcula y no escribe nada. «Dejar de posponer todo»
+(`end_target`) cierra en ese instante, nunca antes de su inicio, **todos** los
+registros abiertos de las reglas del alcance actual (los pospuestos por
+adelantado, los agotados, los sin calcular o por revisar y los que una
+intervención dejó sin efecto, también) y devuelve cuántos. Un destino retirado
+se rechaza sin cerrar nada: retirar y reactivar no tocan los aplazamientos, y
+su alcance estaría vacío.
+
+**Lo que entra o sale del alcance.** Es una foto fija: una regla creada o una
+pieza montada después avisa con normalidad. Una pieza desmontada o llevada a
+otra bici sigue pospuesta (el aplazamiento es de su regla y cuenta su propio
+uso) hasta que termine sola o se deje de posponer desde su página o desde lo
+que la lleve ahora; «Dejar de posponer todo» en la bici de origen ya no la
+alcanza. Una pieza retirada sale de las listas con sus aplazamientos abiertos;
+si se reactiva con uno activo, sigue pospuesta hasta que termine.
+
+**Uso desconocido.** Heredado de §14 bis: una cantidad sin valor (km, horas,
+salidas o desnivel de una pieza con el uso sin calcular, o una salida sin
+desnivel) deja el aplazamiento sin calcular o por revisar, y el aviso se ve;
+uno sólo por días sí lo oculta, porque los días siempre se conocen. Una regla de
+pieza que sólo vence por km con el uso sin calcular sale «Sin datos» y no se
+ofrece. No se rechaza posponer por ello: la página lo advierte antes.
+
+**Pantallas.** Página «Posponer avisos» (`bikes/<uuid>/snooze/` e
+`items/<uuid>/snooze/`), enlazada desde la ficha de la bici y la de la pieza;
+ni Inicio ni el Taller la ofrecen. Enmienda de Anillos D17: si una bici no
+tiene nada que requiera atención pero sí avisos que se ven «Pospuesto» (suyos o
+de lo montado en ella), su insignia en Inicio y en su ficha dice «1 aviso
+pospuesto» o «N avisos pospuestos», con el reloj; con algo que requiere
+atención gana la de siempre, y sin nada, «Sin avisos».
+
 ## 15. Estadísticas privadas (garage-019)
 
 `statistics(actor, started_from=..., started_to=..., bike=..., category=..., item=...)`

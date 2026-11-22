@@ -216,6 +216,7 @@ html[data-os="android"] .appbar-row:not(:has(:is(a, button):not(.only-ios))) { h
 .page:has(> .split) { gap: var(--s3); } /* 4 px under the mockup's: with its 16, a first alert with two lines of text falls under the action bar at 390×844. */
 .bike-hero > div, .piece-hero > div { display: grid; justify-items: start; min-width: 0; }
 .bike-hero .lede + .chip { margin-top: 8px; } /* With «Añadir foto» in between, its 44 px are the room. */
+.bike-hero .chip { white-space: normal; } /* «2 avisos pospuestos» does not fit beside the cover at 320 px: on one line it ran past the card (garage-053). */
 .bike-hero .link.solo { margin-block: -6px; position: relative; } /* Its 44 px for a finger reach over the line above and the chip below: positioned, so that the chip does not take its lower edge. */
 .piece-hero { grid-template-columns: 64px minmax(0, 1fr); gap: var(--s4); align-items: start; padding-top: var(--s1); }
 .piece-hero .chip { margin-top: 8px; }

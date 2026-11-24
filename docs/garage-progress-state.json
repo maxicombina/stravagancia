@@ -1,173 +1,29 @@
 {
- "updated_at": "2026-11-22T09:52:17+00:00",
- "focus": "garage-053 (posponer una bici o una pieza entera) TERMINADA el 21 nov en la rama garage-053-posponer (../stravagancia-garage-053, servidor 8770), nacida de garage-047-fricciones en ff093a9 (047 con commit y push; sin fusionar). B1–B6 y verificación final; suite 4103 + 720; sin migración; Commit y push el 22 nov a petición del usuario (f4dbd01), sin fusionar. Sin merge de nada hasta que el usuario lo pida. Siguiente: garage-051 (con objetivo semanal y tendencia; spec antes de código), después repaso garage-052 y despliegue garage-023 el último.",
+ "updated_at": "2026-11-24T17:52:31+00:00",
+ "focus": "garage-051 (más estadísticas, objetivo semanal y tendencia) TERMINADA el 23 nov en la rama garage-051-estadisticas (../stravagancia-garage-051, servidor 8771, base ficticia stravagancia_test_demo_051), nacida de garage-053-posponer en f4dbd01; commit y push el 24 nov (b8401e6) a petición del usuario, tras la revisión de fugas (0 hallazgos); sin fusionar. Spec .claude/specs/2026-11-22-garage-mas-estadisticas-spec.md (en esa rama): el usuario eligió la recomendada en P1, P2 y P3; §13 recoge lo que cambió al implementar, bloque a bloque, y la verificación final. Los 18 bloques (B1…B16, B18, B17, más los arreglos B1b y B6b) están cerrados: migración 0013_sensors_and_weekly_goal (sólo aditiva; la base ficticia de 8771 está en la 0013, las demás demos siguen en la 0012), ritmo, medias y máximos por salida, sensores, potencia y energía (lo estimado por Strava con «≈», nunca en el mantenimiento), semanas, tendencia, objetivo semanal con historial, panel «Esta semana», exportación, datos ficticios, la orden de sólo lectura garage_sensor_coverage y los documentos. Suite final 4502 + 728, 0 fallos. Verificación final (spec §11.5) hecha el 23 nov por la sesión principal en 8771: 396 capturas con 0 desbordes y 0 errores, gráfico semanal con teclado y colores forzados, doble clic del objetivo = una petición, objetivo cambiado y devuelto a 140 km (en la base ficticia queda la fila del lunes 23 nov), tamaños táctiles y exportación. SIGUIENTE: garage-052 (repaso con el usuario: decisiones tomadas en su ausencia y los «[052]» de la spec §13; a decidir, la cifra estimada de seis dígitos que no cabe en su tarjeta en el teléfono) y garage-023 (despliegue, el último: medir el coste de los CHECK nuevos y leer la política de Strava sobre guardar pulso y temperatura, D32). Pendiente del usuario: la descarga real de Strava con la 0013 (spec §10; receta escrita para el portátil, a adaptar si monta sus datos reales en el VPS). No verificado en local: Strava real, la 0013 con datos reales, teléfono real. El 24 nov el usuario cerró la sesión («seguimos otro día»). Ramas anteriores sin cambios: garage-050-anillos (8768), garage-047-fricciones (8769, ff093a9) y garage-053-posponer (8770, f4dbd01), con push y sin fusionar; no se tocan.",
  "agents": [
   {
-   "name": "Claude Opus 5.5 (sesión principal)",
+   "name": "Claude Fable 5.2 (sesión principal)",
    "role": "orquestación, documentación, Beads y verificación",
-   "status": "activa; sin agentes en marcha",
-   "task": "garage-053"
+   "status": "sesión cerrada el 24 nov tras el commit y el push; ningún agente ni pytest en marcha",
+   "task": "garage-051"
   },
   {
-   "name": "Agente Opus: verificación final de garage-053 (spec §10.5 y §10.6)",
-   "role": "capturas de todo, CDP de desbordes por tarjeta, extremo a extremo con escritura sólo en la base ficticia de 053, fugas de toda la rama; sin edición",
-   "status": "terminado 21 nov 2026: sin defectos; 264 capturas con 0 desbordes, 0 consola, 0 red; extremo a extremo y D8 en la base ficticia de 053; fugas 0",
-   "task": "garage-053"
-  },
-  {
-   "name": "Workflow Opus de los bloques de garage-053 (wf_47a0b896-238: B6)",
-   "role": "documentación (garage-domain, comparación con ProBikeGarage, formato de exportación), revisión y suite al cerrar; sin commits",
-   "status": "terminado 21 nov 2026: B6 hecho; suite 4103 passed, 720 subtests, 0 fallos",
-   "task": "garage-053"
-  },
-  {
-   "name": "Workflow Opus de los bloques de garage-053 (wf_fae07563-605: B4, B5)",
-   "role": "entradas desde las fichas y chip «N avisos pospuestos»: pruebas primero, mutaciones, hasta 3 rondas de revisión, suite al cerrar; sin commits",
-   "status": "terminado 21 nov 2026: B4 y B5 hechos; suite 4103 passed, 720 subtests, 0 fallos",
-   "task": "garage-053"
-  },
-  {
-   "name": "Workflow Opus de los bloques de garage-053 (wf_d8910ad1-eb2: B3)",
-   "role": "página «Posponer avisos»: implementación con pruebas primero y mutaciones, hasta 3 rondas de revisión, suite al cerrar; sin commits",
-   "status": "terminado 21 nov 2026: B3 hecho; suite 4054 passed, 720 subtests, 0 fallos; mutaciones 53/53",
-   "task": "garage-053"
-  },
-  {
-   "name": "Workflow Opus de los bloques de garage-053 (wf_9f40c8ca-744, en serie: B1, B2; relanzado tras wf_c197acaa-66a, cortado en las mutaciones de B1)",
-   "role": "implementación con pruebas primero y mutaciones, hasta 3 rondas de revisión, suite al cerrar; sin commits",
-   "status": "terminado 21 nov 2026: B1 y B2 hechos; suite 4021 passed, 720 subtests, 0 fallos; mutaciones 10/10 (B1) y 46/46 (B2)",
-   "task": "garage-053"
-  },
-  {
-   "name": "Workflow Opus de la spec de garage-053 (wf_d240cccc-2f1, en serie)",
-   "role": "spec y dos rondas de crítica adversarial; sin código",
-   "status": "terminado 21 nov 2026: 14 + 9 hallazgos aplicados; el usuario eligió la recomendada en P1–P3 (sin migración)",
-   "task": "garage-053"
-  },
-  {
-   "name": "Agente Opus: verificación final de garage-047 (spec §8.4 y §8.5)",
-   "role": "CDP de F01, F04, F20; capturas finales; F19, F23 y trabajo del histórico; sin edición",
-   "status": "terminado 21 nov 2026: todo pasa; 588 capturas con 0 desbordes, 0 consola, 0 red",
-   "task": "garage-047"
-  },
-  {
-   "name": "Workflow Opus de los bloques de garage-047 (wf_39a9d18e-3dc, en serie: B11, B13, B14)",
-   "role": "implementación, revisión adversarial (hasta 3 rondas) y suite por bloque",
-   "status": "terminado 21 nov 2026: 13 agentes, 0 errores; suite tras cada bloque sin fallos (B14: 3973 passed, 720 subtests)",
-   "task": "garage-047"
-  },
-  {
-   "name": "Workflow Opus de los bloques de garage-047 (en serie, wf_cd1eec1f-b8b: B9a, B9b, B12, B10)",
-   "role": "por bloque: implementación con pruebas primero, hasta 3 rondas de revisión y corrección, suite al cerrar; sin commits",
-   "status": "terminado 20 nov 2026: 16 agentes, 0 errores; suite tras cada bloque sin fallos (B10: 3889 passed, 696 subtests)",
-   "task": "garage-047"
-  },
-  {
-   "name": "Workflow Opus de los bloques de garage-047 (en serie, mismo script: B6, B7, B8)",
-   "role": "por bloque: implementación con pruebas primero, hasta 3 rondas de revisión y corrección, suite al cerrar; sin commits",
-   "status": "terminado 14 nov 2026: 11 agentes, 0 errores; suite tras cada bloque sin fallos (B8: 3780 passed, 696 subtests)",
-   "task": "garage-047"
-  },
-  {
-   "name": "Workflow Opus de los bloques de garage-047 (en serie, mismo script: B2b, B4, B5)",
-   "role": "por bloque: implementación con pruebas primero, hasta 3 rondas de revisión y corrección, suite al cerrar; sin commits",
-   "status": "terminado 14 nov 2026: 13 agentes, 0 errores; suite tras cada bloque sin fallos (B5: 3722 passed, 696 subtests)",
-   "task": "garage-047"
-  },
-  {
-   "name": "Workflow Opus de los bloques de garage-047 (en serie, wf_ec587e7b-cf9: B1–B3)",
-   "role": "por bloque: implementación con pruebas primero, hasta 3 rondas de revisión y corrección, suite al cerrar; sin commits",
-   "status": "terminado 14 nov 2026: 13 agentes, 0 errores; suite tras cada bloque sin fallos (B3: 3654 passed, 572 subtests); B2b añadido a la spec (D25) por un hallazgo de la revisión de B2",
-   "task": "garage-047"
-  },
-  {
-   "name": "Workflow Opus de la spec de garage-047 (en serie, wf_25d4d66a-763)",
-   "role": "redactar la spec por bloques, crítica adversarial y aplicación, hasta 2 rondas; sin tocar código",
-   "status": "terminado 14 nov 2026: spec con 25 fricciones (2 ya resueltas por Anillos), 15 bloques sin migración; 2 rondas de crítica, 25 hallazgos aplicados, 0 rechazados",
-   "task": "garage-047"
-  },
-  {
-   "name": "Workflow Opus de los dos arreglos de Anillos (9 agentes en serie, wf_88406334-65d)",
-   "role": "ruta fija del helper de Strava (3 rondas de revisión) y filtro de Salidas (1 ronda, sin defectos); pruebas primero",
-   "status": "terminado 9 nov 2026: 0 errores; sin commits de los agentes",
-   "task": "garage-050"
-  },
-  {
-   "name": "Workflow Opus de «Anillos» en el VPS (22 agentes en serie, wf_9527df31-077)",
-   "role": "herramienta de capturas, F3 rondas 2-3, F4a-c, 3 rondas de F4 y revisión final",
-   "status": "terminado 8 nov ~22:55 UTC: 0 errores, 44 hallazgos, 34 corregidos. Sin agentes en marcha",
-   "task": "garage-050"
-  },
-  {
-   "name": "Workflow Opus de «Anillos» (un agente cada vez, wf_e92e9968-3fe)",
-   "role": "implementa F0–F4 en la copia; revisor de código, revisor visual y corrector, hasta 3 rondas por bloque",
-   "status": "pausado 4 nov 08:21 UTC a petición del usuario: 16 de 19 fases, revisión de F3 en la ronda 2; suite de la copia 3382 passed y sólo el fallo esperado. Sin agentes en marcha",
-   "task": "garage-050"
-  },
-  {
-   "name": "Agente Opus: terminar de aplicar R1–R29 a la spec «Anillos»",
-   "role": "editar sólo la spec: F1b en adelante, §7, §8 y tabla de §9",
-   "status": "terminado 3 nov: 25 corregidos, 4 parciales, 0 refutados del todo (spec §9)",
-   "task": "garage-050"
-  },
-  {
-   "name": "Agente Opus: crítica adversarial de la spec «Anillos»",
-   "role": "revisión de sólo lectura contra el código y la maqueta",
-   "status": "terminado 1 nov ~21:45 UTC: 29 hallazgos (R1–R29, spec §9)",
-   "task": "garage-050"
-  },
-  {
-   "name": "Agente Opus: aplicar la revisión a la spec «Anillos»",
-   "role": "editar sólo la spec, hallazgo por hallazgo",
-   "status": "falló 2 nov 04:27 UTC por un error de la API; llegó hasta F1a",
-   "task": "garage-050"
-  },
-  {
-   "name": "Workflow garage-anillos-spec (6 agentes Opus previstos)",
-   "role": "3 inventarios + redacción hechos; crítica y revisión sin hacer",
-   "status": "detenido 1 nov ~19:45 UTC; la crítica se rehace con un agente suelto",
-   "task": "garage-050"
-  },
-  {
-   "name": "Workflow garage-design-directions (10 agentes Opus)",
-   "role": "3 diseñadores, 3 revisores adversariales, 3 correctores, 1 redactor del README comparativo",
-   "status": "terminado 1 nov ~14:40 UTC",
-   "task": "garage-049"
-  },
-  {
-   "name": "Workflow confirmación ProBikeGarage (7 agentes Opus)",
-   "role": "sólo lectura: salidas, piezas, historial, reglas, PBG en vivo, páginas renderizadas",
-   "status": "terminado 1 nov",
-   "task": "garage-043 / garage-044"
-  },
-  {
-   "name": "Workflow garage-048-helper-env (4 agentes Opus)",
-   "role": "implementar (TDD), dos revisores adversariales (secretos, casos límite), corregir",
-   "status": "terminado 1 nov ~09:00 UTC",
-   "task": "garage-048"
-  },
-  {
-   "name": "Workflow garage-pbg-manual-plan (5 agentes Opus)",
-   "role": "investigación de solo lectura: flujo Strava, cobertura de la UI, PBG en vivo, persistencia + crítico",
-   "status": "terminado 1 nov ~00:20 CET",
-   "task": "garage-046"
-  },
-  {
-   "name": "Workflow garage-pbg-manual-replica (6 agentes Opus)",
-   "role": "preparar (copia, ensayo de restauración, usuario, hoja), 4 fases de alta por Chrome en serie, verificación",
-   "status": "terminado 1 nov ~02:20 CET: 419 envíos, 0 diferencias frente a maxi",
-   "task": "garage-046"
+   "name": "Workflows Opus de los bloques de garage-051 (B1–B2 … B15–B16 y B18–B17) y agentes Opus de los arreglos B1b y B6b",
+   "role": "implementación, revisión hasta 3 rondas y cierre con la suite",
+   "status": "terminados el 22–23 nov",
+   "task": "garage-051"
   }
  ],
  "validation": {
-  "tests": 4103,
-  "passed": 4103,
+  "tests": 4502,
+  "passed": 4502,
   "failed": 0,
   "skipped": 0,
-  "subtests": 720,
+  "subtests": 728,
   "postgres": "17.11 · local desechable (55434, VPS)",
-  "checked_at": "2026-11-21T18:58:44+00:00",
-  "report": "log de la suite en el VPS, fuera del repo (suite-B6.log); rama garage-053-posponer tras el bloque B6, hoy commit f4dbd01; check y makemigrations --check limpios"
+  "checked_at": "2026-11-23T11:53:16+00:00",
+  "report": "log de la suite en el VPS, fuera del repo (suite-B17.log); rama garage-051-estadisticas con los 18 bloques y los arreglos B1b y B6b (commit b8401e6; desde esa suite sólo cambiaron la spec y un documento). Verificación final de la spec §11.5 hecha después, sin cambios de código."
  },
  "not_applicable": [
   "garage-013",

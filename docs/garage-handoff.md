@@ -34,6 +34,94 @@ dos commits del legado en `main` (`dd607f6`, `45a7cf6`) siguen sin integrar
 - Lo que se haga en el VPS no vuelve al portátil solo: traerlo (bundle, o push que pida el
   usuario) es decisión del usuario.
 
+## 22–24 nov: garage-051 (más estadísticas, objetivo semanal y tendencia) terminada en su rama, con commit y push
+
+- **Dónde.** Rama `garage-051-estadisticas` en `../stravagancia-garage-051`, nacida de
+  `garage-053-posponer` en `f4dbd01`. **Commit y push el 24 nov (`b8401e6`)**, a petición del
+  usuario («de momento haz commit ypush de todo, seguimos otro dis»); sin fusionar. Entorno fuera
+  del repo en `~/.cache/garage-vps/garage-051/`: `demo-restart` (127.0.0.1:8771, demo /
+  garage-demo), `garage-demo` (base ficticia `stravagancia_test_demo_051`, clonada de la de
+  053; en la migración 0012 hasta el bloque B7), `suite-gate`, `snap` y `capture.mjs`. El
+  8768 (Anillos), el 8769 (047) y el 8770 (053) no se tocan.
+- **Spec** `.claude/specs/2026-11-22-garage-mas-estadisticas-spec.md` (en esa rama): un
+  agente Opus la escribió tras investigar ProBikeGarage, el Grafana del legado y lo que
+  trae Strava, y otros dos la criticaron en 2 rondas. **El usuario eligió la recomendada en
+  P1, P2 y P3 (§5):** la potencia y la energía estimadas de Strava van en columnas aparte,
+  sólo en estadísticas y con «≈», nunca para mantenimiento; el primer objetivo semanal vale
+  también para las semanas anteriores y un cambio rige desde la semana en curso; el ritmo
+  deja fuera las salidas virtuales y de e-bike (con nota) y el objetivo las cuenta todas.
+  **Migración `0013`** (B7): siete columnas opcionales en la salida y en su fuente, y la
+  tabla del objetivo semanal; sin columna `trainer`.
+- **Cómo se trabaja.** 18 bloques (§8), en el orden B1…B16, B18, B17, de dos en dos con
+  el workflow de bloques (agentes Opus en serie: pruebas primero, mutaciones, hasta 3
+  rondas de revisión y la suite completa al cerrar). Entre tandas la sesión principal
+  verifica, anota cada bloque en Beads (`bd show garage-051`) y escribe las desviaciones en
+  la spec §13.
+- **Hecho hasta ahora:** ver la última nota de `bd show garage-051` y la spec §13. B1, el
+  arreglo «B1b» de `ride_speed`, B2, B3, B4, B5 y B6 cerrados el 22 nov (suite 4254 + 722
+  subcasos, 0 fallos), y también el arreglo aparte «B6b» (hallazgo B6-R1-01: la vista por
+  semana se conserva al pasar por «Año pasado»; suite 4260 + 722). B7 (migración
+  `0013_sensors_and_weekly_goal`, sólo aditiva; la base ficticia de 8771 ya está en la
+  `0013` y las de Anillos, 047 y 053 siguen en la `0012`) y B8 (campos nuevos en el dominio)
+  cerrados esa noche: suite 4275 + 722, 0 fallos. B9 (corrección a mano de los cinco
+  sensores y ficha de la salida) y B10 (exportación con `weekly_goals` y unidades) cerrados
+  el 23 nov de madrugada: suite 4290 + 726, 0 fallos. B11 (Strava lee los campos nuevos,
+  con cargas sintéticas; **nadie lo ha probado contra Strava real**) y B12 (cálculo de
+  sensores, potencia y energía; ninguna pantalla cambia hasta B15) cerrados después: suite
+  4324 + 726, 0 fallos. B13 (objetivo semanal: servicio y página en
+  `statistics/weekly-goal/`, sin enlace desde Estadísticas hasta B16) y B14 (datos
+  ficticios: el seed gana el modo `--complete --database`, ejecutado sólo en la base
+  ficticia de 8771) cerrados el 23 nov por la mañana: suite 4408 + 726, 0 fallos. La demo
+  8771 tiene ahora 86 salidas con sensores, 4 de rodillo y 2 de e-bike, 15 con potencia y
+  energía estimadas por un Strava sintético, la bici «Rodillo» y un objetivo de 140 km
+  (120 km hasta el 26 oct). B15 (pantallas de sensores, potencia y energía, con «≈» en lo
+  estimado) y B16 (panel «Esta semana» y la línea del objetivo en el gráfico semanal;
+  Estadísticas pasa de 29 a 30 consultas por mes y de 24 a 25 por semana) cerrados el
+  23 nov a mediodía: suite 4486 + 728, 0 fallos. En la demo quedó una salida inventada de
+  esta semana (42 km) para ver el progreso del objetivo. B18 (orden de sólo lectura
+  `garage_sensor_coverage`, que cuenta sin valores en cuántas salidas y fuentes de Strava
+  hay cada campo nuevo) y B17 (documentos al día y las entradillas de Más → Strava y de
+  Exportar) cerrados el 23 nov a primera hora de la tarde: suite **4502 + 728, 0 fallos**
+  (`logs/suite-B17.log`). **Los 18 bloques están hechos.**
+- **Verificación final (spec §11.5), 23 nov, por la sesión principal en 8771:** 396
+  capturas (12 pantallas y 19 más, 6 tamaños, 2 temas) con 0 desbordes y 0 errores; el
+  gráfico semanal con las flechas, el foco y los cuatro trazos, también en colores forzados;
+  el doble clic en «Guardar objetivo» y «Quitar objetivo» (una sola petición); el objetivo
+  cambiado y devuelto a 140 km (en la base ficticia queda la fila del lunes 23 nov); el
+  panel «sin objetivo»; los enlaces táctiles a 44 px; la exportación. Ningún cambio de
+  código tras B17. Detalle en la spec §13, «Verificación final». Capturas en
+  `~/.cache/garage-vps/garage-051/captures/` (`final-051`, `final-051-personalizado` y
+  `final-051-cdp`).
+- **Decisiones tomadas sin el usuario, para contárselas:** la vista por semana se conserva
+  al pasar por «Año pasado» (B6); el coste de los CHECK nuevos, aceptado (B7); etiquetas
+  «(W)» y «(kJ)» (B9); el servicio del objetivo rechaza reescribir el historial (B13); la
+  temperatura con un decimal y «0» (B15); el texto «Semana del 28 sep: cumplido.» y el
+  redondeo hacia abajo junto al objetivo (B16); la línea de la potencia medida en la orden
+  de cobertura (B18); las dos entradillas (B17). **Para decidir en 052:** una cifra estimada
+  de seis dígitos no cabe en su tarjeta en el teléfono (B15); el resto de menores, en cada
+  «[052]» de la spec §13.
+- **Cierre de cada bloque:** `suite-gate` tarda ya unos 14 min. El agente de cierre lo lanza
+  en segundo plano y no responde hasta recibir el aviso de fin; si responde antes, el
+  harness mata la suite a medias (pasó en B10; la segunda suite terminó bien).
+- **Para el despliegue (023), de B7:** cada CHECK nuevo cuesta 3 consultas por validación
+  completa de una salida (manual 51 → 72, corrección 50 → 71, sesión FIT nueva 129 → 192;
+  Strava no cambia). Aceptado; medirlo contra producción junto con posponer en bloque.
+- **Guarda de `suite-gate`:** desde el cierre de B4 sólo cuenta procesos Python del venv de
+  pruebas que estén corriendo pytest (antes saltaba con cualquier shell cuyo texto contuviera
+  «pytest»). Si sale con 2, la suite no se ejecutó: no es un fallo.
+- **Para retomar:** la 051 no tiene nada pendiente de implementar y su copia de trabajo está
+  limpia en `b8401e6` (revisión de fugas hecha antes del push: 0 hallazgos). Lo siguiente es
+  el repaso garage-052 con el usuario. Comprobar antes que no hay
+  agentes ni pytest en marcha y mirar `git status` en `../stravagancia-garage-051`
+  (`snap --list`: el último es `post-B17`).
+- **Lo que queda para el usuario:** la descarga real de Strava con la `0013` (spec §10 y
+  TESTING.md de esa rama, «garage-051»); la rama ya tiene commit y push. La receta está
+  escrita para su portátil, donde está la base con
+  sus salidas; el 22 nov dijo que querrá sus datos reales en el VPS, sincronizados con
+  ProBikeGarage: habrá que adaptarla y preguntarle quién lanza la descarga. En producción
+  no hace falta volver a descargar nada. Antes de desplegar (023): leer la política de
+  Strava sobre guardar pulso y temperatura (D32, sin leer).
+
 ## 21–22 nov: garage-053 (posponer una bici o una pieza entera) terminada en su rama, con commit y push
 
 - **Commit y push el 22 nov** a petición del usuario («si dale»): `f4dbd01` en

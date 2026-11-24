@@ -210,15 +210,23 @@ arriba ya no valen aquí; ver docs/garage-vps-handoff.md):
   `garage-053-posponer`, nacida de `ff093a9`. El usuario eligió la recomendada en P1–P3;
   sin migración; B1–B6 y la verificación final, suite 4103 + 720. Commit y push el 22 nov
   (`f4dbd01`), sin fusionar.
+- **garage-051 (más estadísticas, objetivo semanal y tendencia):** terminada el 23 nov en la
+  rama `garage-051-estadisticas` (`../stravagancia-garage-051`, servidor 8771), nacida de
+  `f4dbd01`. El usuario eligió la recomendada en P1–P3.
+  Trae la migración `0013`. 18 bloques y la verificación de la spec §11.5, suite
+  4502 + 728. Commit y push el 24 nov (`b8401e6`), sin fusionar. Lo que cambió al
+  implementar y lo que queda para el repaso: spec §13 y `bd show garage-051`.
 - **20 nov:** el objetivo semanal y la tendencia entran en garage-051. El orden hasta prod
   no cambia: 047, 053, 051, repaso 052 y despliegue.
 
-Detalle en docs/garage-handoff.md («21–22 nov: garage-053» y «20–21 nov»).
+Detalle en docs/garage-handoff.md («22–24 nov: garage-051», «21–22 nov: garage-053» y «20–21 nov»).
 
 **Migraciones sólo locales, no están en Neon: `0009_maintenancesnooze`,
 `0010_strava_source`, `0011_category_icon`, `0012_elevation_power`.** Docker
-Compose `web` las aplicaría en producción. La siguiente migración es la
-**0013**. Nota sólo para el despliegue (garage-023): la 0012 sustituye los
+Compose `web` las aplicaría en producción. La **`0013_sensors_and_weekly_goal`**
+(garage-051; sólo aditiva y reversible) existe sólo en la rama
+`garage-051-estadisticas` (`b8401e6`): la siguiente sería la **0014**, y no hay
+ninguna prevista. Nota sólo para el despliegue (garage-023): la 0012 sustituye los
 CHECK `garage_maintenancerule_has_threshold` y `garage_snooze_has_amount` por
 versiones que admiten el desnivel (las filas actuales los cumplen; en Neon las
 tablas de Garage están vacías). No preguntar por ello antes de desplegar.

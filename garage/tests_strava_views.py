@@ -227,6 +227,18 @@ def test_powered_by_strava_stays_outside_the_cards(web):
         assert notes[0] not in find_all(surface, "p", cls="note")
 
 
+# garage-051 (D29): since the heart rate is kept, «nada de … datos de salud» is no longer true. The page says the rule instead:
+# no GPS nor maps, and of health only each ride's average and maximum heart rate, never series, zones nor calories.
+STRAVA_LEDE = ("Garage lee de Strava tus salidas en bici y tus bicis con el mismo token que Stravagancia. Sólo ciclismo; nada de GPS "
+               "ni mapas, y de salud sólo el pulso medio y máximo de cada salida: nada de series, zonas ni calorías.")
+
+
+@pytest.mark.django_db
+def test_the_lede_says_which_health_data_garage_keeps(web):
+    connected(web)
+    assert [visible_text(lede) for lede in find_all(strava_page(web), "p", cls="lede")] == [STRAVA_LEDE]
+
+
 @pytest.mark.django_db
 def test_sync_button(web):
     with web.fake.serving():

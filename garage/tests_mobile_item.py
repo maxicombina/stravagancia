@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -12,7 +13,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from .charts import line_chart
-from .models import Bike, Category, Item, MaintenanceRule, ServiceEvent, ServiceType, UsageMaterializationState
+from .models import Bike, Category, Item, MaintenanceRule, Ride, ServiceEvent, ServiceType, UsageMaterializationState
 from .services.baselines import record_baseline
 from .services.installations import create_installation
 from .services.maintenance import save_maintenance
@@ -20,7 +21,10 @@ from .services.monthly import MonthBucket, monthly_usage
 from .services.ownership import InventoryNotFound, InventoryWriteError, create_inventory
 from .services.rides import create_manual_ride
 from .services.usage import rebuild_usage
+from .services.usage_profiles import set_usage_override
 from .test_html import find_all, parse, visible_text
+from .tests_mobile_bike import assert_the_note_stands_apart_from_the_table, sheet_details, sheet_pace
+from .tests_mobile_stats import pace_note, pace_tiles, table_rows
 
 UTC = dt_timezone.utc
 MADRID = ZoneInfo("Europe/Madrid")
@@ -239,7 +243,10 @@ class TestComponentScreen:
         create_inventory(garage.owner, Item, name="Otra", category=garage.chain.category)
         whole = {row.target.pk: row for row in statistics(garage.owner, started_to=AT).rows if row.kind == "item"}
         only = statistics(garage.owner, item=garage.chain, started_to=AT).rows[0]
-        assert only == whole[garage.chain.pk]
+        # garage-051 D28: only the item filter carries the target's pace and per-ride summary; the rest is the same row.
+        from dataclasses import replace
+        assert only.summary is not None and whole[garage.chain.pk].summary is None
+        assert replace(only, summary=None) == whole[garage.chain.pk]
 
     def test_untrusted_usage_and_mount_headers(self, garage, client):
         shoes = create_inventory(garage.owner, Item, name="Zapatillas", category=garage.chain.category)
@@ -368,7 +375,8 @@ class TestActionsInSight:
 
     @staticmethod
     def details(page):
-        folds = find_all(page, "details", cls="more")
+        # garage-051 B3: the card of the usage has a fold of its own («Medias, máximos y sensores»); this is «Detalles».
+        folds = [fold for fold in find_all(page, "details", cls="more") if visible_text(find_all(fold, "summary")[0]).startswith("Detalles")]
         assert len(folds) == 1, folds
         return folds[0]
 
@@ -535,7 +543,7 @@ class TestMountTimes:
             client.cookies["garage_tz"] = zone
         page = parse(client.get(reverse("garage:item-detail", args=[item.pk])).content.decode())
         section = find_all(page, "section", aria_labelledby="mounts-title")[0]
-        details = find_all(page, "details", cls="more")[0]
+        details = TestActionsInSight.details(page)
         children = element_children(details)
         history = next(index for index, child in enumerate(children) if child.tag == "h2" and visible_text(child) == "Historial completo de montajes")
         after = children[history + 1] if history + 1 < len(children) else None
@@ -558,3 +566,75 @@ class TestMountTimes:
         notes, after = self.notes(client, loose, "Europe/Madrid")
         assert notes == [] and after != "Horas en la zona Europe/Madrid."
         assert "Horas en la zona" not in client.get(reverse("garage:item-detail", args=[loose.pk])).content.decode()
+
+
+# garage-051 B3: «Ritmo» and «Medias, máximos y sensores» on the piece's sheet (spec D1, D26, D28, §6.7) ----------------
+
+class TestPaceOnThePiece:
+    @pytest.fixture
+    def at_noon(self, monkeypatch):
+        monkeypatch.setattr("django.utils.timezone.now", lambda: AT)
+
+    def html(self, client, garage, item=None):
+        client.force_login(garage.owner)
+        response = client.get(reverse("garage:item-detail", args=[(item or garage.chain).pk]))
+        assert response.status_code == 200
+        return response.content.decode()
+
+    def test_item_pace_counts_rides_while_mounted(self, garage, client, at_noon):
+
+        def ride(when, bike, km):
+            return create_manual_ride(garage.owner, started_at=when, bike=bike, name="Salida", distance_m=Decimal(km) * 1000, moving_time_s=Decimal(3600))
+        ride(datetime(2026, 7, 1, 8, tzinfo=UTC), garage.gravel, 100)  # on Gravel after the chain left it
+        ride(datetime(2026, 5, 1, 8, tzinfo=UTC), garage.road, 100)  # on Carretera before the chain came
+        excluded = ride(datetime(2026, 9, 1, 8, tzinfo=UTC), garage.road, 200)
+        set_usage_override(garage.owner, ride=excluded, item=garage.chain, action="exclude")
+        rebuild_usage(garage.owner)
+        html = self.html(client, garage)
+        # The tiles of today: 20 + 10 on Gravel and 30 + 5 on Carretera, and July without a distance (fixture), in 5 rides.
+        compact = html.replace("\n", "").replace("      ", "")
+        assert '<b>65</b><span>km</span>' in compact and '<b>5</b><span>salidas</span>' in compact
+        group = sheet_pace(html)
+        assert group is not None
+        box, tiles = pace_tiles(group)
+        assert tiles == [("16,3", "km/h media")] and box.attrs["class"] == "stats two"  # 65 km in 4 h; one tile, half a row (D26)
+        assert pace_note(group) == "Velocidad media de 4 de 5 salidas."
+        details = sheet_details(html)
+        assert details is not None and "open" not in details.attrs
+        assert [visible_text(heading) for heading in find_all(details, "h3", cls="sub-h")] == ["Por salida"]
+        assert table_rows(details) == [["", "Media", "Máxima"], ["Distancia", "16,3 km", "30 km"], ["Tiempo en movimiento", "1 h 00", "1 h 00"]]
+        longest = Ride.objects.get(owner=garage.owner, distance_m=Decimal(30000))
+        earliest = Ride.objects.get(owner=garage.owner, started_at=datetime(2026, 3, 15, 10, tzinfo=UTC))  # equal times: the earliest (D5)
+        links = find_all(details, "a")
+        assert [urlsplit(link.attrs["href"]).path for link in links] == [reverse("garage:ride-review", args=[ride.pk]) for ride in (longest, earliest)]
+        item_url = reverse("garage:item-detail", args=[garage.chain.pk])
+        assert all(parse_qs(urlsplit(link.attrs["href"]).query) == {"next": [item_url]} for link in links), links
+
+    def test_item_summary_only_with_current_usage(self, garage, client, at_noon):
+        html = self.html(client, garage)
+        assert sheet_pace(html) is not None and sheet_details(html) is not None and "km/h media" in html
+        UsageMaterializationState.objects.filter(owner=garage.owner).update(initialized_at=None)
+        html = self.html(client, garage)
+        assert "Uso pendiente de calcular" in html
+        assert sheet_pace(html) is None and sheet_details(html) is None, "the same piece, its usage not calculated: neither"
+        for absent in ("km/h media", "Medias, máximos y sensores", "Ritmo", "Salidas mientras estuvo montada"):
+            assert absent not in html, absent
+
+    def test_the_note_names_the_scope_of_a_piece(self, garage, client, at_noon):
+        html = self.html(client, garage)
+        [card] = find_all(parse(html), "section", aria_labelledby="usage-title")
+        direct = element_children(card)
+        assert [child.tag for child in direct] == ["div", "div", "p", "p", "div", "details"], direct
+        assert visible_text(direct[2]) == "Salidas mientras estuvo montada o en un perfil de uso."
+        assert find_all(direct[4], "h3", id="pace-title") and not find_all(direct[4], cls="card"), "the tiles of a sheet are no cards"
+
+    def test_inside_the_fold_the_note_stands_apart_from_the_table(self, garage, client, at_noon):
+        details = sheet_details(self.html(client, garage))
+        assert details is not None
+        assert_the_note_stands_apart_from_the_table(details)
+
+    def test_a_piece_without_rides_has_neither(self, garage, client, at_noon):
+        loose = create_inventory(garage.owner, Item, name="Suelta", category=garage.chain.category)
+        html = self.html(client, garage, loose)
+        assert "Uso registrado en Garage" in html and "Salidas mientras estuvo montada o en un perfil de uso." in html
+        assert sheet_pace(html) is None and sheet_details(html) is None and "Medias, máximos y sensores" not in html

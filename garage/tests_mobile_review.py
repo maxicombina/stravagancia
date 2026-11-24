@@ -247,6 +247,18 @@ class TestViews:
             assert text in html, text
         assert "Cadena" not in html.split("Material que llevaste")[1].split("Al guardar")[0]
 
+    def test_speed_at_an_exact_half_rounds_up_as_in_the_statistics(self, g, client):
+        # garage-051 D2: 18,125 m in 30 min is exactly 36.25 km/h; «Ritmo» in Estadísticas paints «36,3», and so must the
+        # ride's own screens (both paint with one decimal, half up).
+        ride = create_manual_ride(g.owner, started_at=at(11), name="Media exacta", sport_type="cycling",
+                                  distance_m=Decimal(18125), moving_time_s=Decimal(1800))
+        rebuild_usage(g.owner)
+        client.force_login(g.owner)
+        for name in ("ride-review", "usage-ride-detail"):
+            response = client.get(reverse("garage:" + name, args=[ride.pk]))
+            assert response.status_code == 200, name
+            assert "<b>36,3</b><span>km/h media</span>" in response.content.decode(), name
+
     def test_the_link_to_the_advanced_exceptions_has_room_for_a_finger(self, g, client):
         client.force_login(g.owner)
         links = find_all(parse(client.get(self.url(g)).content.decode()), "a", cls="link solo")

@@ -10,10 +10,12 @@ from decimal import Decimal, localcontext
 from django.db import transaction
 from django.utils import timezone
 
-from garage.models import Bike, Category, Installation, Item, ItemUsage, Ride, ServiceEvent, UsageBaseline, UsageMaterializationState
+from garage.models import Bike, Category, Installation, Item, ItemUsage, Ride, ServiceEvent, UsageBaseline, UsageMaterializationState, WeeklyGoal
 from garage.ordering import by_name, positions
+from garage.ride_values import POWER_METRICS, STATISTICS_METRICS
 from .baselines import _instant
 from .ownership import InventoryWriteError, _lock_owner, get_inventory
+from .ride_summary import RideSummary, summarize
 
 # Elevation is last (garage-030 phase 3): screens and costs keep indexing distance, time and rides as 0, 1 and 2.
 # No reading (UsageBaseline) holds elevation, so its lifetime and acquisition totals stay unknown.
@@ -77,6 +79,8 @@ class TargetStatistics:
     interventions: tuple[UsageBlock, ...]
     costs: tuple[CostStatistic, ...]
     unknown_costs: int
+    # Pace and per-ride figures of its period rows (garage-051 D28): only for the requested item, and only trusted.
+    summary: RideSummary | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +94,13 @@ class StatisticsReport:
     # Every ride with a known start in the period, and those without a bike (garage-032).
     overall: tuple[StatisticMetric, ...] = ()
     no_bike: tuple[StatisticMetric, ...] = ()
+    # Pace and per-ride figures of the same rides as `overall` (garage-051).
+    summary: RideSummary | None = None
+    # Every ride of the owner with a known start, whatever the period or the filter, and the start of the first (garage-051 D24, D28).
+    rides: tuple = ()
+    first_start: object = None
+    # The owner's weekly goals, by valid_from, only when asked (garage-051 D21, D28); None when not read.
+    weekly_goals: tuple | None = None
 
 
 def _select(rows, start, end, bike_id=None):
@@ -154,7 +165,7 @@ def _costs(events, distance, *, scope, purchase=None):
                  for currency, amount in sorted(grouped.items())), unknown
 
 
-def statistics(actor, *, started_from=None, started_to=None, bike=None, category=None, item=None):
+def statistics(actor, *, started_from=None, started_to=None, bike=None, category=None, item=None, weekly_goals=False):
     """One coherent bounded-query snapshot, no rebuild or persistent writes.
 
     A bike filter limits period facts only. Cumulative totals, interventions and
@@ -172,8 +183,11 @@ def statistics(actor, *, started_from=None, started_to=None, bike=None, category
         bikes = list(by_name(Bike.objects.filter(owner=owner)))
         items = list(by_name(Item.objects.filter(owner=owner).select_related("category")))
         items = [obj for obj in items if (not filters["item"] or obj.pk == filters["item"].pk) and (not filters["category"] or obj.category_id == filters["category"].pk)]
-        rides = list(Ride.objects.filter(owner=owner).only("id", "started_at", "bike_id", "distance_m", "moving_time_s", "elevation_gain_m"))
+        rides = list(Ride.objects.filter(owner=owner).only("id", "started_at", "bike_id", "sport_type", "distance_m", "moving_time_s", "elevation_gain_m",
+                                                           *POWER_METRICS, *STATISTICS_METRICS))  # what summarize() reads (B12)
         current = not rides or UsageMaterializationState.objects.filter(owner=owner, initialized_at__isnull=False).exists()
+        # In the same snapshot, and one query only when asked: Estadísticas (B16), never the item page.
+        goals = tuple(WeeklyGoal.objects.filter(owner=owner)) if weekly_goals else None
         usages, baselines, events, installations = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
         # One item requested: only its own rows are ever read below, so load only those.
         only = {"item": filters["item"]} if filters["item"] else {}
@@ -188,6 +202,8 @@ def statistics(actor, *, started_from=None, started_to=None, bike=None, category
         bike_id = filters["bike"].pk if filters["bike"] else None
         names, rank = {obj.pk: obj.name for obj in bikes}, positions(bikes)
         targets = [(obj, "bike") for obj in bikes if (bike_id is None or obj.pk == bike_id) and not filters["item"] and not filters["category"]] + [(obj, "item") for obj in items]
+        # The requested item's usage rows reach their rides by id among those already loaded, never through `row.ride` (D28).
+        by_id = {ride.pk: ride for ride in rides} if filters["item"] else {}
         results = []
         for target, kind in targets:
             is_item = kind == "item"
@@ -195,6 +211,7 @@ def statistics(actor, *, started_from=None, started_to=None, bike=None, category
             trusted = current if is_item else True
             selected = _select(rows, start, end, bike_id)
             observed = _observed(selected, trusted=trusted)
+            summary = summarize(by_id[row.ride_id] for row in selected) if filters["item"] and trusted else None
             totals = []
             if is_item:
                 for scope, label, anchor in (("lifetime", "Toda la vida", None), ("acquisition", "Desde adquisición", target.acquisition_anchor_at)):
@@ -244,7 +261,9 @@ def statistics(actor, *, started_from=None, started_to=None, bike=None, category
                 if target.purchase_amount is None or not target.purchase_currency:
                     unknown_entries.add(("purchase", target.pk))
             unknown = len(unknown_entries)
-            results.append(TargetStatistics(target, kind, observed, tuple(totals), tuple(distribution), tuple(mounts), tuple(periods), costs, unknown))
+            results.append(TargetStatistics(target, kind, observed, tuple(totals), tuple(distribution), tuple(mounts), tuple(periods), costs, unknown, summary))
         known = _select(rides, start, end)
+        placed = tuple(ride for ride in rides if ride.started_at is not None)
         return StatisticsReport(start, end, tuple(results), current, sum(row.started_at is None for row in rides), sum(row.bike_id is None for row in known),
-                                overall=_observed(known), no_bike=_observed([row for row in known if row.bike_id is None]))
+                                overall=_observed(known), no_bike=_observed([row for row in known if row.bike_id is None]), summary=summarize(known),
+                                rides=placed, first_start=min((ride.started_at for ride in placed), default=None), weekly_goals=goals)

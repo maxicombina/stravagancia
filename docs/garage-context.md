@@ -89,9 +89,19 @@ cerradas por no aplicabilidad, sin adaptador ni cola Strava implementados.
 usuario eligió sincronizar desde Strava como ProBikeGarage (adaptador propio,
 `gear_id` para la bici, retirable). Se activó en garage-030: fases 1–4
 implementadas el 18 oct (modo token con `GARAGE_STRAVA_USER`, desnivel y
-potencia, `sync-all` con Worker de Cloudflare). Nadie la ha probado aún contra
-Strava real; para eso están los ajustes locales de garage-044 (29 oct). Ver
-garage-data-sources.md.
+potencia, `sync-all` con Worker de Cloudflare). El usuario la probó contra
+Strava real el 1 nov 2026, en local y con los ajustes de garage-044 («Sincronizar
+ahora» e «Importar histórico»); el Worker de Cloudflare y los avisos del webhook
+siguen sin probar. Ver garage-data-sources.md.
+
+**garage-051 (22–23 nov 2026):** de Strava se guardan además la velocidad
+máxima, el pulso medio y máximo, la cadencia y la temperatura de cada salida y,
+sin potenciómetro, la potencia media y la energía que estima Strava, aparte de
+lo medido y sólo para estadísticas («≈»), nunca para el mantenimiento. De
+salud, sólo ese pulso (decisión del usuario del 3 nov 2026). La política de
+Strava sobre guardar pulso y temperatura no se ha leído (D32): comprobarla
+antes de desplegar. Ver garage-data-sources.md («Más estadísticas —
+garage-051») y garage-domain.md §18.
 
 No vaciar, migrar, reetiquetar ni modificar las tablas del legado Stravagancia
 como parte de esta decisión. Separar modelos no demuestra una excepción
@@ -203,8 +213,10 @@ incluidas correccionesNULL, prevalecen; fuentes retiradas no se reactivan por
 reimportación automáticamente. No fusionar posibles duplicados por aproximación.
 
 Preview no escribe; ejecución usa manifest inmutable y checkpoint por sesión,
-reanudable incluso sin token de preview. No conservar FIT bruto, GPS, salud ni
-seriales de sensores. Parser: 15 MiB, 500 000 frames, 100 sesiones; sólo ciclismo propio.
+reanudable incluso sin token de preview. No conservar FIT bruto, GPS ni
+seriales de sensores; de salud, sólo el pulso medio y máximo de cada salida
+(garage-051; hoy llega de Strava o a mano, el FIT no lo lee), nunca series,
+zonas ni calorías. Parser: 15 MiB, 500 000 frames, 100 sesiones; sólo ciclismo propio.
 HTTP ejecuta lotes acotados (20 sesiones) para no exigir worker pagado.
 
 ItemUsage es único ride+item, snapshot de inicio/bici/métricas y razones.
@@ -231,6 +243,11 @@ Períodos de intervenciones se agrupan por mismo destino+tipo, no cualquier even
 Coste/km requiere distancia completa, positiva, no estimada y costes declarados
 conocidos. El subtotal parcial no genera un cociente tranquilizador.
 No se calcula ruta completa de ancestros en estadísticas de montajes anidados.
+
+Desde garage-051: ritmo (sin rodillo ni e-bike), medias y máximos por salida,
+sensores, potencia y energía (lo estimado, con «≈»), semanas, objetivo semanal
+con historial y tendencia; razones de sumas, nunca medias de cocientes, y sin
+dato no es cero (garage-domain.md §18). Nada de eso entra en el mantenimiento.
 
 ### Fotos privadas y limpieza
 

@@ -48,3 +48,24 @@ def exact_usage_value(value, *, metric=None):
     if metric == "ride_count" and number != number.to_integral_value():
         raise ValidationError("The number of rides must be an integer.", code="invalid_ride_count")
     return normalized
+
+
+TEMPERATURE_LIMIT = Decimal("100")
+
+
+def exact_temperature_value(value):
+    """Exact degrees Celsius in [-100, 100], the only signed ride value (garage-051); never round or accept floats."""
+    if isinstance(value, (float, bool)) or value is None:
+        raise ValidationError("Use an explicit decimal value.", code="invalid_value")
+    try:
+        number = Decimal(value)
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValidationError("Enter a decimal value.", code="invalid_value") from None
+    if not number.is_finite() or not -TEMPERATURE_LIMIT <= number <= TEMPERATURE_LIMIT:
+        raise ValidationError("Enter a finite temperature from -100 to 100 °C.", code="invalid_value")
+    with localcontext() as context:
+        context.prec = 28
+        normalized = number.quantize(Decimal("0.001"))
+    if normalized != number:
+        raise ValidationError("The value must be exactly representable with three decimal places.", code="invalid_precision")
+    return normalized.copy_abs() if normalized == 0 else normalized  # «-0» is a plain zero

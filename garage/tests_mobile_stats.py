@@ -2,6 +2,7 @@
 import re
 from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -9,6 +10,8 @@ from django.db import connection
 from django.template.loader import render_to_string
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+
+from test_support import contrast
 
 from .models import Item, ServiceEvent, ServiceType
 from .services.installations import create_installation
@@ -18,8 +21,9 @@ from .services.ownership import InventoryWriteError, create_inventory
 from .services.rides import create_manual_ride
 from .services.statistics import StatisticMetric, statistics
 from .statistics_views import period_bounds
-from .test_html import Node, find_all, parse, visible_text
+from .test_html import Node, accessible_text, find_all, parse, visible_text
 from .tests_mobile_home import NOW, at, garage  # noqa: F401 (fixture)
+from .tests_ui_guards import stylesheet
 
 UTC = dt_timezone.utc
 MADRID = ZoneInfo("Europe/Madrid")
@@ -142,7 +146,10 @@ class TestAnillos:
 
     @staticmethod
     def figures(html):
-        boxes = find_all(parse(html), "div", cls="stats")
+        page = parse(html)
+        # garage-051 B2 changes this on purpose: «Ritmo» brings tiles of its own, in its section. Today's are the others, still one row.
+        pace = [box for section in find_all(page, "section", aria_labelledby="pace-title") for box in find_all(section, "div", cls="stats")]
+        boxes = [box for box in find_all(page, "div", cls="stats") if box not in pace]
         assert len(boxes) == 1, boxes
         return boxes[0], [child for child in boxes[0].children if isinstance(child, Node)]
 
@@ -384,3 +391,292 @@ class TestDetailedReportFormats:
         # 1.234,50 EUR over 400 km: 3,08625 EUR/km, to four decimals.
         assert "1.234,50 EUR · Compra e intervenciones registradas desde adquisición; uso total adquisición, todas las bicis<br>3,0863 EUR/km (costes declarados)." in html
         assert "1234.50" not in html and "3.0863" not in html
+
+
+# garage-051 B2: «Ritmo» and «Por salida» (spec D1–D6, D26, D30, §6.1, §6.7 points 4 and 6) ---------------------------
+
+def ride_of(owner, day, km=None, seconds=None, climb=None, *, sport="cycling", bike=None):
+    """A manual ride `day` days before NOW: km, moving seconds and metres of climb, left unknown when None."""
+    values = {"distance_m": None if km is None else Decimal(str(km)) * 1000, "moving_time_s": None if seconds is None else Decimal(seconds),
+              "elevation_gain_m": None if climb is None else Decimal(climb)}
+    return create_manual_ride(owner, started_at=at(day), bike=bike, name=f"Salida {day}", sport_type=sport,
+                              **{key: value for key, value in values.items() if value is not None})
+
+
+def example(owner, **kwargs):
+    """The set of spec §6.1: 100 km in 3,5 h with 1.400 m (28,571… km/h, 1,4 %, 14 m/km and 400 m/h)."""
+    return [ride_of(owner, 2, 10, 1800, 500, **kwargs), ride_of(owner, 3, 90, 10800, 900, **kwargs)]
+
+
+def pace_of(html):
+    """The «Ritmo» section, or None."""
+    sections = find_all(parse(html), "section", aria_labelledby="pace-title")
+    assert len(sections) <= 1, sections
+    return sections[0] if sections else None
+
+
+def pace_tiles(section):
+    boxes = find_all(section, "div", cls="stats")
+    assert len(boxes) == 1, boxes
+    return boxes[0], [(visible_text(find_all(tile, "b")[0]), visible_text(find_all(tile, "span")[0]))
+                      for tile in boxes[0].children if isinstance(tile, Node)]
+
+
+def pace_note(section):
+    notes = find_all(section, "p", cls="note")
+    assert len(notes) <= 1, notes
+    return visible_text(notes[0]) if notes else None
+
+
+def per_ride_of(html):
+    """The «Por salida» section, or None."""
+    sections = find_all(parse(html), "section", aria_labelledby="per-ride-title")
+    assert len(sections) <= 1, sections
+    return sections[0] if sections else None
+
+
+def table_rows(section):
+    tables = find_all(section, "table")
+    assert len(tables) == 1, tables
+    return [[visible_text(cell) for cell in row.children if isinstance(cell, Node)] for row in find_all(tables[0], "tr")]
+
+
+@pytest.fixture
+def now(monkeypatch):
+    """The page's «now» is NOW: «12 meses» holds the rides of the last days, whatever day the tests run."""
+    monkeypatch.setattr("django.utils.timezone.now", lambda: NOW)
+    return NOW
+
+
+@pytest.fixture
+def riders(django_user_model):
+    """Fresh users, each with only the rides a test gives them."""
+    names = iter(range(100))
+    return lambda: django_user_model.objects.create_user(f"ritmo-{next(names)}", password="test-only-password")
+
+
+def page_of(client, owner, **params):
+    client.force_login(owner)
+    return get(client, **params)[0]
+
+
+class TestPace:
+    def test_pace_cards_show_speed_climb_and_climb_per_hour(self, riders, client, now):
+        owner, other = riders(), riders()
+        example(owner)
+        ride_of(owner, 500, 50, 1000, 3000)  # before the 12 months: out of the period
+        ride_of(other, 2, 1, 3600, 1000)  # another owner's
+        section = pace_of(page_of(client, owner, period="12m"))
+        assert section is not None
+        assert [visible_text(heading) for heading in find_all(section, "h2")] == [""]  # hidden from the eye…
+        assert [accessible_text(heading) for heading in find_all(section, "h2", cls="sr-only")] == ["Ritmo"]  # …named for a screen reader
+        box, tiles = pace_tiles(section)
+        assert tiles == [("28,6", "km/h media"), ("1,4 %", "de subida · 14 m/km"), ("400", "m de subida por hora")]
+        assert [tile.attrs["class"] for tile in box.children if isinstance(tile, Node)] == ["card"] * 3, "tiles of Estadísticas"
+
+    def test_a_known_flat_ride_is_zero_climb_not_unknown(self, riders, client, now):
+        owner = riders()
+        ride_of(owner, 2, 20, 3600, 0)
+        _, tiles = pace_tiles(pace_of(page_of(client, owner, period="12m")))
+        assert tiles == [("20", "km/h media"), ("0 %", "de subida · 0 m/km"), ("0", "m de subida por hora")]
+
+    def test_tiles_round_as_d30_says(self, riders, client, now):
+        """D30: km/h and % with one decimal, m/km and m/h whole, half up (§6.1). The example of §6.1 gives exact figures; these are not."""
+        owner = riders()
+        ride_of(owner, 2, 30, 4320, 430)
+        ride_of(owner, 3, 30, 4320, 440)
+        # 60 km in 8.640 s with 870 m: 25 km/h, 1,45 % (14,5 m/km) and 362,5 m/h. Each climb figure falls on a half: half up,
+        # neither down nor to the even figure (1,4 %, 14 m/km, 362).
+        _, tiles = pace_tiles(pace_of(page_of(client, owner, period="12m")))
+        assert tiles == [("25", "km/h media"), ("1,5 %", "de subida · 15 m/km"), ("363", "m de subida por hora")]
+
+    def test_pace_card_appears_only_with_qualifying_rides(self, riders, client, now):
+        timed, untimed = riders(), riders()
+        for owner, seconds in ((timed, 1800), (untimed, None)):
+            ride_of(owner, 2, 10, seconds)
+            ride_of(owner, 3, 90, None if seconds is None else 10800)
+        assert ("28,6", "km/h media") in pace_tiles(pace_of(page_of(client, timed, period="12m")))[1]
+        html = page_of(client, untimed, period="12m")
+        assert pace_of(html) is None, "the same rides without times: no «Ritmo», neither a «0» nor a «—»"
+        for absent in ("km/h", "de subida", "Ritmo"):
+            assert absent not in html, absent
+        # Nothing at all to compute, not even an elevation: a ride of 0 km in 0 s (no division by zero either).
+        nothing = riders()
+        ride_of(nothing, 2, 0, 0)
+        assert pace_of(page_of(client, nothing, period="12m")) is None
+
+    @pytest.mark.parametrize("count,classes", [(4, "stats four"), (3, "stats"), (2, "stats"), (1, "stats two")])
+    def test_the_grid_rule_of_d26(self, count, classes):
+        from .templatetags.garage_ui import stats_class
+        assert stats_class(count) == classes
+
+    def test_pace_grid_class_follows_the_number_of_cards(self, riders, client, now):
+        three, two, one = riders(), riders(), riders()
+        example(three)
+        ride_of(two, 2, 10, None, 500)  # climb over its distance only
+        ride_of(two, 3, None, 1800, 300)  # climb over its time only
+        ride_of(one, 2, 10, 1800)  # speed only
+        for owner, classes, captions in ((three, "stats", ["km/h media", "de subida · 14 m/km", "m de subida por hora"]),
+                                         (two, "stats", ["de subida · 50 m/km", "m de subida por hora"]),
+                                         (one, "stats two", ["km/h media"])):
+            box, tiles = pace_tiles(pace_of(page_of(client, owner, period="12m")))
+            assert box.attrs["class"] == classes, (classes, tiles)
+            assert [caption for _, caption in tiles] == captions
+
+    def test_coverage_note_names_only_partial_figures(self, riders, client, now):
+        def note(*rides):
+            owner = riders()
+            for args, kwargs in rides:
+                ride_of(owner, *args, **kwargs)
+            return pace_note(pace_of(page_of(client, owner, period="12m")))
+
+        full = ((2, 10, 1800, 500), {}), ((3, 90, 10800, 900), {})
+        assert note(*full) is None, "every figure from every ride: no note"
+        assert note(((2, 10, 1800), {}), ((3, 90, 10800), {}), ((4, 20, None), {})) == "Velocidad media de 2 de 3 salidas."
+        # Each partial figure, in the order of the tiles; the complete ones are not named.
+        assert note(*full, ((4, 20, None, 300), {})) == "Velocidad media de 2 de 3 salidas; subida por hora en 2."
+        assert note(((2, 10, 1800, 500), {}), ((3, 90, 10800), {})) == "% de subida en 1 de 2 salidas; subida por hora en 1."
+        assert note(((2, 10, None, 500), {}), ((3, None, 1800, 300), {}), ((4, 20, 3600), {})) == (
+            "Velocidad media de 1 de 3 salidas; % de subida en 1; subida por hora en 1.")
+        # D1 (P3): left out by their modality, and only those; the coverage counts the rides that do count.
+        assert note(*full, ((4, 30, 3600), {"sport": "virtual_ride"})) == "1 salida de rodillo o e-bike (por su modalidad) no cuenta aquí."
+        assert note(*full, ((4, 30, 3600), {"sport": "virtual_ride"}), ((5, 40, 3600), {"sport": "e_bike_ride"}), ((6, 10, None, 100), {})) == (
+            "Velocidad media de 2 de 3 salidas; subida por hora en 2. 2 salidas de rodillo o e-bike (por su modalidad) no cuentan aquí.")
+        assert note(*full, ((4, 30, 3600, 100), {"sport": ""})) is None, "an empty modality counts, and here it has every figure"
+
+    def test_only_rides_left_out_by_their_modality_say_why(self, riders, client, now):
+        owner = riders()
+        ride_of(owner, 2, 30, 3600, 100, sport="virtual_ride")
+        section = pace_of(page_of(client, owner, period="12m"))
+        assert section is not None and not find_all(section, "div", cls="stats"), "no figure: no tile"
+        assert pace_note(section) == "1 salida de rodillo o e-bike (por su modalidad) no cuenta aquí."
+
+    def test_the_summary_is_shown_unfiltered_and_hidden_filtered(self, riders, client, now):
+        owner = riders()
+        from .models import Bike
+        bike = create_inventory(owner, Bike, name="Carretera")
+        example(owner, bike=bike)
+        bounds = {"time_zone": "UTC", "started_from": "2026-01-01T00:00", "started_to": "2026-12-01T00:00"}
+        html = page_of(client, owner, **bounds)
+        assert '<span class="chip-link on" aria-current="page">Personalizado</span>' in html
+        assert pace_tiles(pace_of(html))[1][0] == ("28,6", "km/h media") and per_ride_of(html) is not None
+        filtered = page_of(client, owner, bike=str(bike.pk), **bounds)
+        assert "Filtrado por bici, categoría u objeto" in filtered
+        assert pace_of(filtered) is None and per_ride_of(filtered) is None
+
+    def test_sections_follow_the_order_of_d26(self, riders, client, now):
+        owner = riders()
+        example(owner)
+        html = page_of(client, owner, period="12m")
+        # Today's tiles, «Ritmo», the chart, «Por salida», then «Por bici», «Material más usado» and the detailed report.
+        marks = ["<span>salidas</span>", 'aria-labelledby="pace-title"', 'aria-labelledby="chart-title"', 'aria-labelledby="per-ride-title"',
+                 'aria-labelledby="bikes-title"', 'aria-labelledby="items-title"', '<details class="more"']
+        places = [html.find(mark) for mark in marks]
+        assert -1 not in places and places == sorted(places), dict(zip(marks, places))
+
+
+class TestPerRide:
+    def test_per_ride_table_and_its_links(self, riders, client, now):
+        owner = riders()
+        longest = ride_of(owner, 5, "152.34", 10800, 500, sport="virtual_ride")  # left out of «Ritmo», never of «Por salida»
+        slowest = ride_of(owner, 4, 10, 12000, 900)
+        ride_of(owner, 3)  # nothing known: in none of the rows
+        html = page_of(client, owner, period="12m")
+        section = per_ride_of(html)
+        assert section is not None and {"sec", "card"} <= set(section.attrs["class"].split())
+        assert [visible_text(heading) for heading in find_all(section, "h2", id="per-ride-title")] == ["Por salida"]
+        # km with one decimal also from 100 km on (D30, §6.1), where the tiles of today round to whole km.
+        assert table_rows(section) == [["", "Media", "Máxima"], ["Distancia", "81,2 km", "152,3 km"],
+                                       ["Tiempo en movimiento", "3 h 10", "3 h 20"], ["Desnivel", "↑ 700 m", "↑ 900 m"]]
+        assert "Media de las salidas con el dato; la máxima lleva a su salida." in [visible_text(note) for note in find_all(section, "p", cls="note")]
+        links = find_all(section, "a")
+        assert [urlsplit(link.attrs["href"]).path for link in links] == [reverse("garage:ride-review", args=[ride.pk]) for ride in (longest, slowest, slowest)]
+        assert all(parse_qs(urlsplit(link.attrs["href"]).query) == {"next": [reverse("garage:statistics") + "?period=12m"]} for link in links), links
+        assert [accessible_text(link) for link in links] == ["152,3 km · Salida del 11 oct 2026", "3 h 20 · Salida del 12 oct 2026",
+                                                             "↑ 900 m · Salida del 12 oct 2026"]
+        # Each link of the column «Máxima» takes a finger: 44 px high (garage-047), which a table cell does not give by itself.
+        assert all("cell-link" in link.attrs.get("class", "").split() for link in links), links
+        declared = contrast.declared(stylesheet(), ".cell-link")
+        assert (declared.get("display"), declared.get("min-height")) == ("inline-flex", "44px")
+        assert "1 salida de rodillo o e-bike (por su modalidad) no cuenta aquí." in visible_text(pace_of(html))
+
+    def test_the_figures_align_right_and_never_part(self):
+        """Spec §6.7: the label at the left, two figures at the right; at 320 px a label may take two lines, a figure not."""
+        css = stylesheet()
+        figures = contrast.declared(css, ".per-ride :is(th, td):not(:first-child)")
+        assert (figures.get("text-align"), figures.get("white-space")) == ("right", "nowrap")
+        # The 44 px of a maximum reach into the 8 px of padding of its cell, as `.sec-h > .link` does: a row stays as low as its text.
+        assert contrast.declared(css, ".page td").get("padding") == "8px 10px 8px 0"
+        assert contrast.declared(css, ".per-ride .cell-link").get("margin-block") == "-8px"
+
+    def test_per_ride_elevation_row_only_with_elevation(self, riders, client, now):
+        climbed, flat_unknown = riders(), riders()
+        ride_of(climbed, 2, 10, 1800, 500)
+        ride_of(climbed, 3, 90, 10800)
+        ride_of(flat_unknown, 2, 10, 1800)
+        ride_of(flat_unknown, 3, 90, 10800)
+        labels = [row[0] for row in table_rows(per_ride_of(page_of(client, climbed, period="12m")))]
+        assert labels == ["", "Distancia", "Tiempo en movimiento", "Desnivel"]
+        labels = [row[0] for row in table_rows(per_ride_of(page_of(client, flat_unknown, period="12m")))]
+        assert labels == ["", "Distancia", "Tiempo en movimiento"], "no ride with elevation: no row, neither «0» nor «—»"
+
+    def test_climb_rounds_to_whole_metres(self, riders, client, now):
+        """D30, §6.1: «↑ 640 m», whole metres half up; an average of two rides may fall on half a metre."""
+        owner = riders()
+        ride_of(owner, 2, 30, 3700, 436)
+        ride_of(owner, 3, 30, 3700, 437)
+        rows = table_rows(per_ride_of(page_of(client, owner, period="12m")))
+        assert rows[3] == ["Desnivel", "↑ 437 m", "↑ 437 m"], rows  # 436,5 on average
+
+    def test_time_is_painted_as_the_sheet_of_its_ride(self, riders, client, now):
+        """D30: the time as `duration`, as a ride's own sheet paints it; §6.1: the maximum is painted as the average («igual»).
+
+        One ride is one figure in both columns and on its sheet, also 0,4 s short of the hour: neither column rounds it up alone.
+        """
+        owner = riders()
+        ride = ride_of(owner, 2, 10, "3599.6")
+        rows = table_rows(per_ride_of(page_of(client, owner, period="12m")))
+        sheet = parse(client.get(reverse("garage:ride-review", args=[ride.pk])).content.decode())
+        moving = [visible_text(find_all(tile, "b")[0]) for tile in find_all(sheet, "div")
+                  if [visible_text(caption) for caption in find_all(tile, "span")] == ["en movimiento"]]
+        assert moving == ["59 min"], moving
+        assert rows[2] == ["Tiempo en movimiento", *moving, *moving], rows
+
+    def test_each_row_only_with_its_figure(self, riders, client, now):
+        owner = riders()
+        ride_of(owner, 2, None, 1800)
+        rows = table_rows(per_ride_of(page_of(client, owner, period="12m")))
+        assert rows == [["", "Media", "Máxima"], ["Tiempo en movimiento", "30 min", "30 min"]]
+
+    @pytest.mark.parametrize("part", ["pace", "per_ride"])
+    def test_without_a_summary_the_partial_paints_nothing(self, part):
+        """An item whose usage is not calculated has no summary (statistics(), garage-051 D28): neither part paints anything."""
+        assert render_to_string("garage/_ride_summary.html", {"part": part, "summary": None}).strip() == ""
+
+    def test_no_ride_no_section(self, riders, client, now):
+        owner = riders()
+        html = page_of(client, owner, period="12m")
+        assert pace_of(html) is None and per_ride_of(html) is None and "Por salida" not in html
+        ride_of(owner, 2, 10, 1800)
+        html = page_of(client, owner, period="12m")
+        assert pace_of(html) is not None and per_ride_of(html) is not None
+
+
+class TestPaceBudget:
+    """Spec §6.8: the page measured before B2 (N₀ = 29 with the `garage` fixture, «12 meses» and «Todo»), as a ceiling."""
+
+    @pytest.mark.parametrize("period", ["12m", "all"])
+    def test_statistics_query_bound(self, garage, client, now, period):
+        client.force_login(garage.owner)
+        get(client, period=period)
+        _, before = get(client, period=period)
+        # garage-051 B16 raises it on purpose by one: the weekly goals, read for «Esta semana» in the snapshot of statistics().
+        assert before <= 30, before
+        from .models import Bike
+        for number in range(8):
+            bike = create_inventory(garage.owner, Bike, name=f"Más {number}")
+            create_inventory(garage.owner, Item, name=f"Otra {number}", category=garage.helmet.category)
+            ride_of(garage.owner, number + 1, 10 + number, 1800 + number, 100 + number, bike=bike)
+            ride_of(garage.owner, number + 30, 20, 3600, sport="virtual_ride")
+        _, after = get(client, period=period)
+        assert after == before, (before, after)

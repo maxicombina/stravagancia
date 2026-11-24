@@ -1,8 +1,9 @@
 {% extends "garage/base.html" %}{% load garage_ui %}
 {% block garage_content %}
 <h1>Estadísticas</h1>
+{% if week %}{% include "garage/_week_goal.html" %}{% endif %}
 <nav class="chips" aria-label="Período">
-  {% for key, label in periods %}<a class="chip-link{% if period == key %} on{% endif %}" href="?period={{ key }}{% if chart_key != 'km' %}&amp;chart={{ chart_key }}{% endif %}"{% if period == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  {% for key, label in periods %}<a class="chip-link{% if period == key %} on{% endif %}" href="?period={{ key }}{% if chart_key != 'km' %}&amp;chart={{ chart_key }}{% endif %}{% if asked_group == 'week' %}&amp;group=week{% endif %}"{% if period == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
   {% if period == "custom" %}<span class="chip-link on" aria-current="page">Personalizado</span>{% endif %}
 </nav>
 
@@ -20,15 +21,36 @@
 </div>
 <p class="note">Registrado en Garage.{% if km.missing_values %} {{ km.missing_values }} sin distancia: los km son un mínimo.{% endif %}{% if h.missing_values %} {{ h.missing_values }} sin tiempo en movimiento: las horas son un mínimo.{% endif %}{% if e.value is not None and e.missing_values %} {{ e.missing_values }} sin desnivel: el desnivel es un mínimo. {% include "garage/_elevation_hint.html" %}{% endif %}{% if report.pending_started_rides %} {{ report.pending_started_rides }} sin inicio no cuentan en ningún período.{% endif %}</p>
 {% endwith %}
+{% include "garage/_ride_summary.html" with part="pace" summary=report.summary tiles=True %}
 
 {% if chart %}
 <section class="panel" aria-labelledby="chart-title">
-  <div class="c-head"><h2 id="chart-title">{% if chart_key == "elevation" %}Desnivel por mes{% else %}Km por mes{% endif %}</h2><span>{% if period == "all" %}Últimos 12 meses{% elif period == "last" %}Año {{ last_year }}{% else %}{{ monthly.buckets.0.name }} – hoy{% endif %}</span></div>
-  <nav class="chips" aria-label="Qué se suma por mes">{% for key, label in charts %}<a class="chip-link{% if chart_key == key %} on{% endif %}" href="?period={{ period }}{% if key != 'km' %}&amp;chart={{ key }}{% endif %}"{% if chart_key == key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
-  {% if chart.empty %}<p class="empty">{% if chart_key == "elevation" %}Aún no hay desnivel registrado en estos meses.{% else %}Aún no hay salidas en estos meses.{% endif %}</p>{% elif chart_key == "elevation" %}{% include "garage/_chart.html" with caption="Desnivel por mes (m)" %}{% else %}{% include "garage/_chart.html" with caption="Km por mes" %}{% endif %}
+  {% if group == "week" %}
+  <div class="c-head"><h2 id="chart-title">{% if chart_key == "elevation" %}Desnivel por semana{% else %}Km por semana{% endif %}</h2><span>Últimas {{ series.buckets|length }} semanas · la actual, en curso</span></div>
+  {% else %}
+  <div class="c-head"><h2 id="chart-title">{% if chart_key == "elevation" %}Desnivel por mes{% else %}Km por mes{% endif %}</h2><span>{% if period == "all" %}Últimos 12 meses{% elif period == "last" %}Año {{ last_year }}{% else %}{{ series.buckets.0.name }} – hoy{% endif %}</span></div>
+  {% endif %}
+  <nav class="chips" aria-label="Qué se suma por {% if group == 'week' %}semana{% else %}mes{% endif %}">{% for key, label in charts %}<a class="chip-link{% if chart_key == key %} on{% endif %}" href="?period={{ period }}{% if key != 'km' %}&amp;chart={{ key }}{% endif %}{% if asked_group == 'week' %}&amp;group=week{% endif %}"{% if chart_key == key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+  {% if groups %}<nav class="chips" aria-label="Agrupar">{% for key, label in groups %}<a class="chip-link{% if group == key %} on{% endif %}" href="?period={{ period }}{% if chart_key != 'km' %}&amp;chart={{ chart_key }}{% endif %}{% if key == 'week' %}&amp;group=week{% endif %}"{% if group == key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>{% endif %}
+  {% if group == "week" %}
+  {% if chart.empty %}<p class="empty">{% if chart_key == "elevation" %}Aún no hay desnivel registrado en estas semanas.{% else %}Aún no hay salidas en estas semanas.{% endif %}</p>{% elif chart_key == "elevation" %}{% include "garage/_chart.html" with caption="Desnivel por semana (m)" buckets=series.buckets head="Semana" %}{% else %}{% include "garage/_chart.html" with caption="Km por semana" buckets=series.buckets head="Semana" %}{% endif %}
+  {% if chart_key == "elevation" and chart_missing %}<p class="note">{{ chart_missing }} salida{{ chart_missing|pluralize }} de estas semanas no registra{{ chart_missing|pluralize:"n" }} desnivel: lo mostrado es un mínimo. {% include "garage/_elevation_hint.html" %}</p>{% endif %}
+  {% else %}
+  {% if chart.empty %}<p class="empty">{% if chart_key == "elevation" %}Aún no hay desnivel registrado en estos meses.{% else %}Aún no hay salidas en estos meses.{% endif %}</p>{% elif chart_key == "elevation" %}{% include "garage/_chart.html" with caption="Desnivel por mes (m)" buckets=series.buckets head="Mes" %}{% else %}{% include "garage/_chart.html" with caption="Km por mes" buckets=series.buckets head="Mes" %}{% endif %}
   {% if chart_key == "elevation" and chart_missing %}<p class="note">{{ chart_missing }} salida{{ chart_missing|pluralize }} de estos meses no registra{{ chart_missing|pluralize:"n" }} desnivel: lo mostrado es un mínimo. {% include "garage/_elevation_hint.html" %}</p>{% endif %}
+  {% endif %}
 </section>
 {% endif %}
+
+{% if report.summary|per_ride_rows %}<section class="sec card" aria-labelledby="per-ride-title">
+  <div class="sec-h"><h2 id="per-ride-title">Por salida</h2></div>
+  {% include "garage/_ride_summary.html" with part="per_ride" summary=report.summary %}
+</section>{% endif %}
+
+{% if report.summary|sensor_cards %}<section class="sec" aria-labelledby="sensors-title">
+  <div class="sec-h"><h2 id="sensors-title">Sensores y potencia</h2></div>
+  {% include "garage/_ride_summary.html" with part="sensors" summary=report.summary tiles=True %}
+</section>{% endif %}
 
 <section class="sec card" aria-labelledby="bikes-title">
   <div class="sec-h"><h2 id="bikes-title">Por bici</h2></div>
@@ -73,7 +95,7 @@
 
 <details class="more"{% if period == "custom" %} open{% endif %}>
   <summary>Informe detallado y filtros</summary>
-  <p class="note">Kilómetros, horas en movimiento, salidas y desnivel. El temporizador no sustituye al movimiento. El desnivel no tiene lecturas previas: su total de vida es desconocido. La potencia media no se suma entre salidas y no se muestra aquí. Intervalos [desde, hasta); las fechas del filtro se interpretan en la zona IANA indicada.</p>
+  <p class="note">Kilómetros, horas en movimiento, salidas y desnivel. El temporizador no sustituye al movimiento. El desnivel no tiene lecturas previas: su total de vida es desconocido. La potencia media no se suma entre salidas: arriba va ponderada por el tiempo. Intervalos [desde, hasta); las fechas del filtro se interpretan en la zona IANA indicada.</p>
   <form method="get" class="card form">{% include "garage/_form_fields.html" %}<button class="btn ghost">Filtrar</button></form>
   {% if report %}
   <p>Período observado: {% if report.start %}{% local_datetime report.start %}{% else %}Todo lo registrado{% endif %} → {% local_datetime report.end "minute" %}. Calcular el uso no acredita un histórico real completo.</p>

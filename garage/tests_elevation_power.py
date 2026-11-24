@@ -374,10 +374,12 @@ def test_export_adds_elevation_and_power_last_with_units(g):
         headers = {name: next(csv.reader(io.StringIO(archive.read(name + ".csv").decode())))
                    for name in ("rides", "sources", "maintenance_rules", "snoozes")}
         rows = {row["id"]: row for row in csv.DictReader(io.StringIO(archive.read("rides.csv").decode()))}
-    # Old columns keep their positions; the new ones come last.
-    assert headers["rides"] == ["id", "created_at", "updated_at", "started_at", "name", "sport_type", "distance_m", "moving_time_s",
-                                "timer_time_s", "elapsed_time_s", "notes", "bike_id", "manual_overrides", "field_provenance",
-                                "excluded_fields", *NEW_FIELDS] == ["id", "created_at", "updated_at", *RIDE_COLUMNS]
-    assert headers["sources"][-5:] == list(NEW_FIELDS) and headers["sources"][-9:-5] == list(CORE_METRICS)
+    # Old columns keep their positions and the new ones come after them; garage-051's seven
+    # (tests_export.test_new_columns_go_last_in_rides_and_sources) come after these.
+    assert headers["rides"][:20] == ["id", "created_at", "updated_at", "started_at", "name", "sport_type", "distance_m", "moving_time_s",
+                                     "timer_time_s", "elapsed_time_s", "notes", "bike_id", "manual_overrides", "field_provenance",
+                                     "excluded_fields", *NEW_FIELDS] == ["id", "created_at", "updated_at", *RIDE_COLUMNS][:20]
+    assert len(headers["rides"]) == 27 and headers["rides"] == ["id", "created_at", "updated_at", *RIDE_COLUMNS]
+    assert headers["sources"][-12:-7] == list(NEW_FIELDS) and headers["sources"][-16:-12] == list(CORE_METRICS)
     assert headers["maintenance_rules"][-2:] == ["notes", "elevation_gain_m"] and headers["snoozes"][-2:] == ["notes", "elevation_gain_m"]
     assert rows[str(ride.pk)]["elevation_gain_m"] == "987.000" and rows[str(ride.pk)]["max_power_w"] == r"\N"

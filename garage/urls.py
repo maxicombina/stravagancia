@@ -98,7 +98,8 @@ for kind in maintenance_views.KINDS:
         path('maintenance/' + kind + '/<uuid:pk>/delete/', maintenance_views.maintenance_delete, {'kind': kind}, name=kind + '-delete'),
     ]
 
-urlpatterns += [path("statistics/", statistics_views.statistics_page, name="statistics")]
+urlpatterns += [path("statistics/", statistics_views.statistics_page, name="statistics"),
+                path("statistics/weekly-goal/", statistics_views.weekly_goal_page, name="statistics-goal")]
 
 urlpatterns += [
     path('export/', export_views.export_page, name='export'),

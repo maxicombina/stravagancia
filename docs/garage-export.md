@@ -68,6 +68,46 @@ es la potencia normalizada del FIT o la ponderada de Strava, según su fuente.
 `ItemUsage` sigue omitido: su desnivel se reconstruye desde las salidas, así
 que no hay tabla de uso que ampliar. Un lector anterior puede ignorar todo esto.
 
+Ampliación aditiva de garage-051 (22–23 nov 2026, migración `0013`, sin cambiar
+`version: 1`): sensores, estimaciones de Strava y objetivo semanal.
+
+- `rides` y `sources` añaden siete columnas, en este orden: `max_speed_mps`,
+  `average_heart_rate_bpm`, `max_heart_rate_bpm`, `average_cadence_rpm`,
+  `average_temperature_c`, `estimated_average_power_w` y
+  `estimated_energy_kj`. En los CSV van **al final**, detrás de las cinco de la
+  fase 3: `rides.csv` pasa de 20 a 27 columnas y conserva las 20 anteriores en
+  sus posiciones; `sources.csv` las añade detrás de `energy_kj`.
+- `units` nuevas, en las unidades de Strava (sin redondear ni convertir):
+  `max_speed_mps: metres per second`, `average_heart_rate_bpm` y
+  `max_heart_rate_bpm: beats per minute`, `average_cadence_rpm: revolutions per
+  minute`, `average_temperature_c: degrees Celsius`,
+  `estimated_average_power_w: watts, estimated by Strava` y
+  `estimated_energy_kj: kilojoules, estimated by Strava`. La potencia y la
+  energía medidas conservan `watts` y `kilojoules`: lo estimado nunca va en sus
+  columnas.
+- En las salidas siguen la regla de siempre: con procedencia `manual`, `fit` o
+  `strava` se exportan; desconocidas se omiten y figuran en `excluded_fields`
+  (también las salidas guardadas antes de la `0013`, cuya `field_provenance` no
+  tiene esas claves). Hoy sólo Strava las rellena (el lector FIT no las lee) y
+  los cinco sensores se pueden corregir a mano; las dos estimadas sólo vienen
+  de Strava, sin potenciómetro, y nunca aparecen en `manual_overrides`.
+- **Temperatura negativa en CSV.** Es la primera cifra que puede ser negativa
+  (de −100 a 100 °C). En CSV lleva el apóstrofo de la protección de fórmulas:
+  −3,5 °C sale como `'-3.500`; un cero sale `0.000`, nunca con apóstrofo
+  (Garage guarda «-0» como `0.000`). El JSON lleva el valor exacto, sin
+  apóstrofo, y es la referencia.
+- **Tabla nueva `weekly_goals`**, la última (después de `photos`, para que un
+  lector de las tablas por posición siga funcionando): `valid_from` y
+  `distance_m`, también en `weekly_goals.csv` y en el manifiesto.
+  `valid_from` es el lunes desde el que vale el objetivo, una **fecha de
+  calendario** (`YYYY-MM-DD`, el lunes en la zona de quien lo guardó), no un
+  instante: no pasa a UTC. `distance_m` va en metros; nulo (`\N` en CSV) es
+  «sin objetivo desde ese lunes». Una fila por lunes; la primera siempre tiene
+  distancia. A una semana le toca la fila con el mayor `valid_from` que no pasa
+  de su lunes y, antes de la primera fila, la primera (el primer objetivo vale
+  también hacia atrás). Sólo las filas propias, como en las demás tablas.
+- Con 18 tablas, la exportación hace una consulta por tabla, no por fila.
+
 Las lecturas previas incluyen UUID, objeto, métrica, ámbito, corte, `value`,
 intervención vinculada, marca de estimación, notas y la procedencia declarada
 (`source`) exactamente como se escribió. `source` es una etiqueta que introduce el
@@ -95,7 +135,9 @@ Estas referencias sólo sirven mientras la foto y la cuenta existan en la aplica
 No se descarga almacenamiento ni se contactan servicios externos para exportar.
 
 No se exportan usuarios, credenciales, tokens, configuración, datos del legado
-Strava, GPS, salud, seriales de sensores ni FIT bruto. Seriales y notas propios
+Strava, GPS, seriales de sensores ni FIT bruto. De salud, sólo el pulso medio y
+máximo de cada salida (garage-051, decidido por el usuario el 3 nov 2026); nada
+de series, zonas ni calorías. Seriales y notas propios
 introducidos en inventario sí se conservan. Las allowlists son explícitas; añadir
 campos a un modelo no amplía automáticamente el formato. Una referencia ajena o
 un JSON corrupto rechaza toda la descarga con 409 genérico, sin identificar

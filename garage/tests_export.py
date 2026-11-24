@@ -3,7 +3,7 @@ import csv
 import hashlib
 import io
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from zipfile import ZipFile
 
@@ -15,9 +15,13 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from . import models as m
+from .ride_values import DECIMAL_FIELDS
 from .services.export import ExportError, TABLES, csv_zip, export_snapshot, json_bytes, scalar
 from .services.rides import create_manual_ride, correct_ride, import_fit_session, withdraw_source
+from .test_html import find_all, parse, visible_text
 from .tests_maintenance import at, data
+from .tests_ride_sensors import store_observed
+from .tests_strava_sources import g  # noqa: F401 (fixture)
 
 
 def graph(owner, label):
@@ -41,6 +45,9 @@ def graph(owner, label):
     m.StravaGear.objects.create(owner=owner, gear_id='b' + bike.pk.hex[:12], name=label, bike=bike)  # garage-030 table
     blob = m.PhotoStorageObject.objects.create(owner=owner, key='garage/photos/'+item.pk.hex+'.webp', state='live', size_bytes=100, width=10, height=10, sha256='a'*64)
     m.Photo.objects.create(owner=owner, service_event=event, storage_object=blob)
+    # garage-051 table; one row per Monday, so a second graph of the same owner takes the next one.
+    m.WeeklyGoal.objects.create(owner=owner, valid_from=date(2025, 12, 29) + timedelta(weeks=m.WeeklyGoal.objects.filter(owner=owner).count()),
+                                distance_m=Decimal('120000'))
     return bike,item,ride
 
 
@@ -89,6 +96,7 @@ def test_full_graph_privacy_and_reconstruction(data):
     profile = m.UsageProfile.objects.get(owner=data.owner, name='Own')
     assert next(row for row in snapshot['profiles'] if row['id'] == str(profile.pk))['series_id'] == str(profile.series_id)
     assert next(row for row in snapshot['bikes'] if row['name'] == 'Own')['purchase_amount'] == '12.30'
+    assert [(row['valid_from'], row['distance_m']) for row in snapshot['weekly_goals']] == [('2025-12-29', '120000.000')]
 
 
 def test_nested_mount_open_retirement_and_normalized_provenance(data):
@@ -264,7 +272,7 @@ def test_query_budget_no_writes_or_n_plus_one(data):
     small=len(queries)
     graph(data.owner,'TWO')
     with CaptureQueriesContext(connection) as queries: export_snapshot(data.owner)
-    assert len(queries)==small and small<=22
+    assert len(queries)==small and small<=23  # one query per table: garage-051's weekly_goals is the 18th
     assert any('FOR UPDATE' in query['sql'] for query in queries)
     assert not any(query['sql'].lstrip().upper().startswith(('INSERT','UPDATE','DELETE')) for query in queries)
 
@@ -281,6 +289,27 @@ def test_get_auth_method_download_and_cache(data,route):
     if route!='export':
         assert 'attachment' in response['Content-Disposition']
         assert response['X-Content-Type-Options']=='nosniff'
+
+
+# garage-051: the page names the weekly goals, and «las fechas se expresan en UTC» was not true of a calendar date (a goal's
+# Monday, a purchase date): only the instants go in UTC, the dates go as they are.
+EXPORT_LEDE = ('Descarga tu inventario e historial propio, con montajes, lecturas, intervenciones, reglas, perfiles, correcciones '
+               'manuales y objetivos semanales. Los UUID conservan las relaciones; las fechas con hora se expresan en UTC y las '
+               'fechas sin hora, tal cual.')
+
+
+def test_the_page_says_what_it_exports_and_how_its_dates_go(data):
+    client = Client()
+    client.force_login(data.owner)
+    page = parse(client.get(reverse('garage:export')).content.decode())
+    assert [visible_text(lede) for lede in find_all(page, 'p', cls='lede')] == [EXPORT_LEDE]
+    # What it says is what the download does: a goal's Monday and a purchase date as they are, never moved; instants in UTC.
+    goal = m.WeeklyGoal.objects.create(owner=data.owner, valid_from=date(2026, 3, 30), distance_m=Decimal('65000'))
+    tables = json.loads(client.get(reverse('garage:export-json')).content)['tables']
+    row = next(row for row in tables['weekly_goals'] if row['id'] == str(goal.pk))
+    item = next(row for row in tables['items'] if row['id'] == str(data.item.pk))
+    assert (row['valid_from'], item['acquired_on']) == ('2026-03-30', data.item.acquired_on.isoformat())
+    assert row['created_at'].endswith('Z') and item['created_at'].endswith('Z')
 
 
 def test_volume_limit_fails_without_partial_file(data,monkeypatch):
@@ -379,3 +408,136 @@ def test_baseline_export_keeps_value_and_declared_label_verbatim(data,source):
         rows=list(csv.DictReader(io.StringIO(archive.read('baselines.csv').decode())))
         assert rows[0]['value']=='987654321.123' and rows[0]['source']==source
         assert json.loads(archive.read('manifest.json'))['csv']['tables']['baselines']['columns']==['id','created_at','updated_at',*TABLES['baselines'][1]]
+
+
+# garage-051 B8 (spec §6.2, §6.9): the seven new ride fields, in this order, after the phase-3 columns.
+SENSOR_COLUMNS = ['max_speed_mps', 'average_heart_rate_bpm', 'max_heart_rate_bpm', 'average_cadence_rpm', 'average_temperature_c',
+                  'estimated_average_power_w', 'estimated_energy_kj']
+PHASE3_COLUMNS = ['elevation_gain_m', 'average_power_w', 'max_power_w', 'weighted_power_w', 'energy_kj']
+
+
+def test_new_columns_go_last_in_rides_and_sources(data):
+    ride, source = fit(data.owner)
+    correct_ride(data.owner, ride.pk, average_heart_rate_bpm=Decimal('141.5'), average_temperature_c=Decimal('4'))
+    snapshot = export_snapshot(data.owner)
+    exported = snapshot['tables']['rides'][0]
+    assert exported['average_heart_rate_bpm'] == '141.500' and exported['average_temperature_c'] == '4.000'
+    assert set(SENSOR_COLUMNS) - {'average_heart_rate_bpm', 'average_temperature_c'} <= set(exported['excluded_fields'])
+    assert 'max_speed_mps' not in exported
+    assert {field: snapshot['tables']['sources'][0][field] for field in SENSOR_COLUMNS} == dict.fromkeys(SENSOR_COLUMNS)
+    with ZipFile(io.BytesIO(csv_zip(snapshot))) as archive:
+        headers = {name: next(csv.reader(io.StringIO(archive.read(name + '.csv').decode()))) for name in ('rides', 'sources')}
+        rides = list(csv.DictReader(io.StringIO(archive.read('rides.csv').decode())))
+        sources = list(csv.DictReader(io.StringIO(archive.read('sources.csv').decode())))
+    # Today's columns keep their positions, then the five of phase 3, then the seven.
+    assert headers['rides'] == ['id', 'created_at', 'updated_at', 'started_at', 'name', 'sport_type', 'distance_m', 'moving_time_s',
+                                'timer_time_s', 'elapsed_time_s', 'notes', 'bike_id', 'manual_overrides', 'field_provenance',
+                                'excluded_fields', *PHASE3_COLUMNS, *SENSOR_COLUMNS]
+    assert headers['sources'][-7:] == SENSOR_COLUMNS and headers['sources'][-12:-7] == PHASE3_COLUMNS
+    assert headers['sources'][:-7] == ['id', 'created_at', 'updated_at', *TABLES['sources'][1], 'started_at', 'name', 'sport_type',
+                                       'distance_m', 'moving_time_s', 'timer_time_s', 'elapsed_time_s', *PHASE3_COLUMNS]
+    assert (rides[0]['average_heart_rate_bpm'], rides[0]['average_temperature_c'], rides[0]['max_speed_mps']) == ('141.500', '4.000', r'\N')
+    assert [sources[0][field] for field in SENSOR_COLUMNS] == [r'\N'] * 7 and sources[0]['id'] == str(source.pk)
+
+
+# garage-051 B10 (spec D29, §6.9): units of the new fields, the weekly_goals table and the first value that may be negative.
+NEW_UNITS = {'max_speed_mps': 'metres per second', 'average_heart_rate_bpm': 'beats per minute', 'max_heart_rate_bpm': 'beats per minute',
+             'average_cadence_rpm': 'revolutions per minute', 'average_temperature_c': 'degrees Celsius',
+             'estimated_average_power_w': 'watts, estimated by Strava', 'estimated_energy_kj': 'kilojoules, estimated by Strava'}
+GOAL_COLUMNS = ['id', 'created_at', 'updated_at', 'valid_from', 'distance_m']
+
+
+def archive_of(snapshot):
+    with ZipFile(io.BytesIO(csv_zip(snapshot))) as archive:
+        return {name: archive.read(name).decode() for name in archive.namelist()}
+
+
+def csv_rows(files, name):
+    return list(csv.DictReader(io.StringIO(files[name + '.csv'])))
+
+
+def test_units_name_the_estimated_values(db, django_user_model):
+    snapshot = export_snapshot(django_user_model.objects.create_user(username='units'))
+    units = snapshot['units']
+    assert {field: units.get(field) for field in SENSOR_COLUMNS} == NEW_UNITS
+    # Only Strava's estimates say so: the measured power and energy keep their plain units.
+    assert (units['average_power_w'], units['max_power_w'], units['weighted_power_w'], units['energy_kj']) == ('watts',) * 3 + ('kilojoules',)
+    # Every decimal ride column says its unit; a weekly goal is a distance_m, in metres like the others.
+    assert set(DECIMAL_FIELDS) <= set(units) and units['distance_m'] == 'metres'
+    assert json.loads(archive_of(snapshot)['manifest.json'])['units'] == units
+
+
+def test_weekly_goals_table(data):
+    first = m.WeeklyGoal.objects.create(owner=data.owner, valid_from=date(2025, 12, 29), distance_m=Decimal('120000'))
+    paused = m.WeeklyGoal.objects.create(owner=data.owner, valid_from=date(2026, 1, 12), distance_m=None)  # «no goal from this Monday»
+    foreign = m.WeeklyGoal.objects.create(owner=data.other, valid_from=date(2025, 12, 29), distance_m=Decimal('1987654.321'))
+    snapshot = export_snapshot(data.owner)
+    # Last table, so readers of the tables by position keep working.
+    assert list(snapshot['tables'])[-1] == 'weekly_goals'
+    rows = {row['id']: row for row in snapshot['tables']['weekly_goals']}
+    assert rows == {str(goal.pk): {'id': str(goal.pk), 'created_at': scalar(goal.created_at), 'updated_at': scalar(goal.updated_at),
+                                   'valid_from': valid_from, 'distance_m': distance}
+                    for goal, valid_from, distance in ((first, '2025-12-29', '120000.000'), (paused, '2026-01-12', None))}
+    files = archive_of(snapshot)
+    manifest = json.loads(files['manifest.json'])['csv']['tables']
+    assert list(manifest)[-1] == 'weekly_goals' and manifest['weekly_goals'] == {'rows': 2, 'columns': GOAL_COLUMNS}
+    assert next(csv.reader(io.StringIO(files['weekly_goals.csv']))) == GOAL_COLUMNS
+    assert {row['valid_from']: row['distance_m'] for row in csv_rows(files, 'weekly_goals')} == {'2025-12-29': '120000.000',
+                                                                                                  '2026-01-12': r'\N'}
+    # Another user's goal is never read: neither its id nor its distance, in the JSON or in any CSV.
+    for raw in (json_bytes(snapshot).decode(), ''.join(files.values())):
+        assert str(foreign.pk) not in raw and '1987654.321' not in raw
+    assert [row['id'] for row in export_snapshot(data.other)['tables']['weekly_goals']] == [str(foreign.pk)]
+
+
+@pytest.mark.django_db
+def test_an_estimated_value_goes_to_its_column_not_the_measured_one(g):
+    measured, _ = import_fit_session(g.owner, file_hash='e' * 64, session_index=0, parser_version='v1',
+                                     observations={'started_at': at(2), 'distance_m': Decimal('1000'), 'average_power_w': Decimal('215.5'),
+                                                   'energy_kj': Decimal('700')})
+    # A Strava ride without a power meter: Strava's estimate is not a measurement (D9).
+    assert store_observed(g, 81, start=at(5), estimated_average_power_w=Decimal('162.400'),
+                          estimated_energy_kj=Decimal('845.100')).kind == 'imported'
+    estimated = m.Ride.objects.exclude(pk=measured.pk).get()
+    snapshot = export_snapshot(g.owner)
+    rides = {row['id']: row for row in snapshot['tables']['rides']}
+    row = rides[str(estimated.pk)]
+    assert (row['estimated_average_power_w'], row['estimated_energy_kj']) == ('162.400', '845.100')
+    assert (row.get('average_power_w'), row.get('energy_kj')) == (None, None)  # unknown: the measured columns stay empty
+    assert (rides[str(measured.pk)]['average_power_w'], rides[str(measured.pk)]['energy_kj']) == ('215.500', '700.000')
+    assert {'estimated_average_power_w', 'estimated_energy_kj'} <= set(rides[str(measured.pk)]['excluded_fields'])
+    source = next(source for source in snapshot['tables']['sources'] if source['source_kind'] == 'strava')
+    assert (source['estimated_average_power_w'], source['estimated_energy_kj'], source['average_power_w']) == ('162.400', '845.100', None)
+    files = archive_of(snapshot)
+    cells = {row['id']: row for row in csv_rows(files, 'rides')}
+    assert [cells[str(estimated.pk)][field] for field in ('estimated_average_power_w', 'estimated_energy_kj', 'average_power_w', 'energy_kj')] \
+        == ['162.400', '845.100', r'\N', r'\N']
+    assert [cells[str(measured.pk)][field] for field in ('estimated_average_power_w', 'average_power_w')] == [r'\N', '215.500']
+
+
+@pytest.mark.django_db
+def test_a_negative_temperature_in_csv_and_json(g):
+    cold = create_manual_ride(g.owner, started_at=at(2), distance_m=Decimal('1000'), average_temperature_c=Decimal('-3.5'))
+    edges = {value: create_manual_ride(g.owner, started_at=at(day), average_temperature_c=Decimal(value))
+             for day, value in ((3, '-0.001'), (4, '0'), (6, '4'), (7, '-100'))}
+    assert store_observed(g, 82, start=at(5), average_temperature_c=Decimal('-3.500')).kind == 'imported'
+    client = Client()
+    client.force_login(g.owner)
+    document = json.loads(client.get(reverse('garage:export-json')).content)
+    rides = {row['id']: row for row in document['tables']['rides']}
+    # JSON is the reference: the exact value, with no apostrophe.
+    assert rides[str(cold.pk)]['average_temperature_c'] == '-3.500' == rides[str(cold.pk)]['manual_overrides']['average_temperature_c']
+    assert {value: rides[str(ride.pk)]['average_temperature_c'] for value, ride in edges.items()} == {
+        '-0.001': '-0.001', '0': '0.000', '4': '4.000', '-100': '-100.000'}
+    source = next(source for source in document['tables']['sources'] if source['source_kind'] == 'strava')
+    assert source['average_temperature_c'] == '-3.500'
+    with ZipFile(io.BytesIO(client.get(reverse('garage:export-csv')).content)) as archive:
+        files = {name: archive.read(name).decode() for name in archive.namelist()}
+    cells = {row['id']: row for row in csv_rows(files, 'rides')}
+    # In CSV a value starting with «-» carries the formula protection's apostrophe; a zero or a positive one does not.
+    assert cells[str(cold.pk)]['average_temperature_c'] == "'-3.500"
+    assert {value: cells[str(ride.pk)]['average_temperature_c'] for value, ride in edges.items()} == {
+        '-0.001': "'-0.001", '0': '0.000', '4': '4.000', '-100': "'-100.000"}
+    # Inside a JSON cell (the manual correction) the value stays exact: the cell starts with «{».
+    assert json.loads(cells[str(cold.pk)]['manual_overrides'])['average_temperature_c'] == '-3.500'
+    assert [row['average_temperature_c'] for row in csv_rows(files, 'sources') if row['source_kind'] == 'strava'] == ["'-3.500"]

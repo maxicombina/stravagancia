@@ -1,0 +1,16 @@
+{% extends "garage/base.html" %}
+{% block garage_content %}
+<h1>Objetivo semanal</h1>
+<form method="post" novalidate class="card form" aria-label="Objetivo semanal">{% csrf_token %}
+  {% if form.non_field_errors %}<div role="alert">{{ form.non_field_errors }}</div>{% endif %}
+  {% include "garage/_field.html" with field=form.km %}
+  <div class="actionbar"><button type="submit" class="btn">Guardar objetivo</button><a class="btn ghost" href="{{ back_url }}">Cancelar</a></div>
+</form>
+{% if goal is not None %}
+<section class="sec card danger-zone" aria-labelledby="remove-title">
+  <div class="sec-h"><h2 id="remove-title">Quitar</h2></div>
+  <p class="note">Desde esta semana no tendrás objetivo; las anteriores conservan el suyo.</p>
+  <form method="post" data-busy>{% csrf_token %}<input type="hidden" name="action" value="remove"><button type="submit" class="btn danger">Quitar objetivo</button></form>
+</section>
+{% endif %}
+{% endblock %}

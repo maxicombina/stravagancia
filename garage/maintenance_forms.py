@@ -74,6 +74,7 @@ SPANISH = {
     "The number of rides must be an integer.": "Las salidas son un número entero.",
     "The value must be exactly representable with three decimal places.": "El valor exacto admite como máximo 3 decimales.",
     "Enter a finite nonnegative value within the supported range.": "Escribe un valor positivo o cero, dentro del máximo admitido.",
+    "Enter a finite temperature from -100 to 100 °C.": "Escribe una temperatura de -100 a 100 °C.",  # garage-051 D15
     # ModelChoiceField.to_python raises it itself, before run_validators could use FIELD_MESSAGES.
     "Null characters are not allowed.": "No se admiten caracteres nulos.",
     # Usage profiles and manual rides (garage-047 D25).
@@ -192,6 +193,8 @@ class DecimalInput(forms.DecimalField):
     thousands must never become a decimal point.
     """
     widget = DecimalTextInput
+    # False only for a field whose range ends below 1000: there a dot can never group thousands.
+    dot_may_group_thousands = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -207,7 +210,7 @@ class DecimalInput(forms.DecimalField):
                 if not (SPANISH_GROUPED.fullmatch(value) or COMMA_DECIMAL.fullmatch(value)):
                     raise ValidationError(self.error_messages["invalid"], code="invalid")
                 value = value.replace(".", "").replace(",", ".")
-            elif DOT_GROUPS.fullmatch(value):
+            elif self.dot_may_group_thousands and DOT_GROUPS.fullmatch(value):
                 raise ValidationError("¿Miles o decimales? Usa coma decimal (3,5) o escribe el número sin puntos (3000).", code="ambiguous")
         return super().to_python(value)
 

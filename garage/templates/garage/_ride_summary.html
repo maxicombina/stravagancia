@@ -1,0 +1,18 @@
+{% load garage_ui %}{% comment %}garage-051: pace, per-ride figures and sensors of a RideSummary (`summary`), one part at a time.
+  part="pace": «Ritmo», its tiles (`.card` with tiles=True, as in Estadísticas) and its note; nothing when it has neither.
+    With nested=True (a bike's or a piece's sheet, inside the card of its tiles) a group under a hidden h3, not a section of the page.
+  part="per_ride": the table «Por salida» and its note; the caller puts the title, and checks `summary|per_ride_rows`.
+  part="sensors": «Sensores y potencia», its tiles in rows of up to four (`.card` with tiles=True) and its notes; the caller puts the title,
+    and checks `summary|sensor_cards`.{% endcomment %}
+{% if part == "pace" %}{% with cards=summary|pace_cards note=summary|pace_note %}{% if cards or note %}{% if nested %}<div class="sec"><h3 id="pace-title" class="sr-only">Ritmo</h3>{% else %}<section class="sec" aria-labelledby="pace-title"><h2 id="pace-title" class="sr-only">Ritmo</h2>{% endif %}
+  {% if cards %}<div class="{{ cards|length|stats_class }}">{% for figure, caption in cards %}<div{% if tiles %} class="card"{% endif %}><b>{{ figure }}</b><span>{{ caption }}</span></div>{% endfor %}</div>{% endif %}
+  {% if note %}<p class="note">{{ note }}</p>{% endif %}
+{% if nested %}</div>{% else %}</section>{% endif %}{% endif %}{% endwith %}
+{% elif part == "per_ride" %}{% with rows=summary|per_ride_rows %}{% if rows %}<table class="per-ride">
+  <thead><tr><td></td><th scope="col">Media</th><th scope="col">Máxima</th></tr></thead>
+  <tbody>{% for label, average, maximum, ride in rows %}<tr><th scope="row">{{ label }}</th><td>{{ average }}</td><td><a class="cell-link" href="{% url 'garage:ride-review' ride.pk %}?next={{ request.get_full_path|urlencode }}">{{ maximum }}<span class="sr-only"> · Salida del {% local_date ride.started_at %}</span></a></td></tr>{% endfor %}</tbody>
+</table>
+<p class="note">Media de las salidas con el dato; la máxima lleva a su salida.{% if summary.energy.maximum_estimated %} ≈: estimada por Strava; la ficha de la salida no la muestra.{% endif %}</p>{% endif %}{% endwith %}
+{% elif part == "sensors" %}{% with cards=summary|sensor_cards %}{% if cards %}{% for row in cards|tile_rows %}<div class="{{ row|length|stats_class }}">{% for figure, caption in row %}<div{% if tiles %} class="card"{% endif %}><b>{{ figure }}</b><span>{{ caption }}</span></div>{% endfor %}</div>
+{% endfor %}{% for note in summary|sensor_notes %}<p class="note">{{ note }}</p>
+{% endfor %}{% endif %}{% endwith %}{% endif %}

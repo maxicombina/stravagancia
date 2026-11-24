@@ -172,6 +172,11 @@ class SpanishRestOfFormsTests(TestCase):
              {'moving_time_s': out_of_range}),
             ('salida manual: dieciocho cifras', self.url('history-manual-create'),
              self.manual(elevation_gain_m='123456789012345678'), {'elevation_gain_m': out_of_range}),
+            # garage-051 D15: the only signed measure has its own range; the four other sensors refuse negatives.
+            ('salida manual: temperatura fuera de rango', self.url('history-manual-create'),
+             self.manual(average_temperature_c='-100,001'), {'average_temperature_c': ['Escribe una temperatura de -100 a 100 °C.']}),
+            ('corrección: pulso negativo', self.url('history-manual-edit', self.ride.pk),
+             self.modes(average_heart_rate_bpm_mode='set', average_heart_rate_bpm='-1'), {'average_heart_rate_bpm': out_of_range}),
             ('salida manual: carácter nulo', self.url('history-manual-create'), self.manual(name='a\x00b'),
              {'name': ['No se admiten caracteres nulos.']}),
             ('salida manual: nombre largo', self.url('history-manual-create'), self.manual(name='x' * 151),

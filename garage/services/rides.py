@@ -15,10 +15,9 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from garage.models import SOURCE_KINDS, ActivitySource, Bike, ImportRun, Ride, StravaGear
-from garage.ride_values import (RIDE_FIELDS, RIDE_METRICS, SOURCE_FIELDS, aware_instant, decode_manual,
-                               encode_manual, validate_run_errors, validate_run_manifest)
+from garage.ride_values import (DECIMAL_FIELDS, ESTIMATED_METRICS, RIDE_FIELDS, SOURCE_FIELDS, aware_instant, decode_manual,
+                               encode_manual, exact_ride_value, validate_run_errors, validate_run_manifest)
 from garage.sports import GENERIC_CYCLING, is_specific_cycling
-from garage.validators import exact_usage_value
 from .ownership import InventoryNotFound, InventoryWriteError, _lock_owner, get_inventory, scoped_inventory
 
 
@@ -194,7 +193,8 @@ def clear_manual_corrections(actor, ride_id, *, fields):
 
 
 def _snapshot(values):
-    if not isinstance(values, dict) or not set(values).issubset(SOURCE_FIELDS):
+    # Only Strava brings its estimates (garage-051 D9): a FIT snapshot never names them, and stores them as unknown.
+    if not isinstance(values, dict) or not set(values).issubset(SOURCE_FIELDS) or not set(values).isdisjoint(ESTIMATED_METRICS):
         raise _error("observations", "Only minimal source observations are accepted.", "invalid_fields")
     snapshot = {}
     for field in SOURCE_FIELDS:
@@ -206,9 +206,9 @@ def _snapshot(values):
                 value = aware_instant(value)
             except ValidationError as error:
                 raise InventoryWriteError({field: error}) from error
-        elif field in RIDE_METRICS and value is not None:
+        elif field in DECIMAL_FIELDS and value is not None:
             try:
-                value = exact_usage_value(value)
+                value = exact_ride_value(field, value)
             except ValidationError as error:
                 raise InventoryWriteError({field: error}) from error
         elif field in {"name", "sport_type"}:

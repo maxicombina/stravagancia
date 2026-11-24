@@ -19,7 +19,9 @@ import sys
 REPO=Path(__file__).resolve().parents[2]  # the checkout that holds this file (<repo>/tools/handoff/), wherever it lives
 PYTHON=Path(os.environ.get('GARAGE_TEST_PYTHON', REPO/'.venv/bin/python'))  # override when .venv belongs to the Docker image
 STATE=Path(os.environ.get('GARAGE_DEMO_STATE', '/private/tmp/garage_demo_pg_state.json'))  # override only to test this helper
-ENV_FILE=Path(os.environ.get('GARAGE_LOCAL_ENV_FILE', REPO/'.env'))  # override only to test this helper; not for the child
+# GARAGE_LOCAL_ENV_FILE overrides it to test this helper, or to read the three keys from the .env of another checkout (the
+# main one) when running from a worktree, which has none (garage-051, spec §10.1.4). Never passed to the child.
+ENV_FILE=Path(os.environ.get('GARAGE_LOCAL_ENV_FILE', REPO/'.env'))
 MODULE='strava_app.settings_local'
 SETTINGS='--settings='+MODULE
 PORT='8767'  # the settings_test demo uses 8766

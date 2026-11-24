@@ -14,6 +14,14 @@ documento conserva el estado del 18 oct: por eso la fila «Desnivel, potencia,
 cadencia» aún da el desnivel por pendiente, aunque «Posponer» ya lo cuenta
 (garage-037).
 
+Actualización del 23 nov 2026 (garage-051, más estadísticas): las filas
+«Desnivel, potencia, cadencia» y «Estadísticas», el punto 9 de «Lo que Garage
+hace…» y el punto 7 de «Lo que aún falta» describen el estado con garage-051
+(así que esa fila ya no da el desnivel por pendiente).
+Lo de ProBikeGarage sale de su aplicación web pública, leída como texto el
+21–22 nov (spec `.claude/specs/2026-11-22-garage-mas-estadisticas-spec.md`,
+§2.1: observado, inferido y lo que no se sabe). El resto sigue como arriba.
+
 ## En una frase
 
 Garage ya iguala o supera a ProBikeGarage en el taller (reglas, vida útil,
@@ -40,8 +48,8 @@ garage-037) y los avisos fuera de la app (garage-027, por definir).
 | **Honestidad con los datos** | Sólo «configuración pendiente» (`setup_pending`); no se observaron marcas de dato parcial ni estimado | Uso desconocido, mínimo observado «≥», lecturas manuales con ámbito y marca de estimada «≈»; los avisos nunca se apoyan en datos desconocidos | **Garage** |
 | Material usado | Uso inicial manual | «Material ya usado» con lecturas previas de km, horas y salidas | Empate |
 | **Salidas** | Sincronización con Strava (manual y automática al menos una vez al día) y etiquetas | Importación de FIT de Garmin con vista previa, deduplicación, ejecuciones reanudables y correcciones manuales que sobreviven a la reimportación; salidas manuales; **sin Strava** (030 aplazada) | **ProBikeGarage** en comodidad; Garage en control del dato |
-| Desnivel, potencia, cadencia | Sí (desnivel en intervalos y estadísticas con Premium) | No (desnivel diseñado en garage-037, pendiente de activar) | **ProBikeGarage** |
-| Estadísticas | Totales, medias y máximos; casi todo con Premium | Período (12 meses, año, año pasado, todo, personalizado), gráfico mensual, reparto por bici, material más usado, **gasto y coste por km** (con distancia completa) | Garage en coste y sin pago; ProBikeGarage en métricas de rendimiento |
+| Desnivel, potencia, cadencia | Desnivel en intervalos (con Premium) y en las estadísticas; potencia, energía, cadencia y temperatura en las estadísticas, sin marcar lo que estima Strava (inferido: lo presenta como medido); sin pulso | Desnivel en salidas, reglas y estadísticas (garage-037); potencia medida de FIT o Strava; con garage-051, velocidad máxima, pulso medio y máximo, cadencia y temperatura (de Strava o a mano) y, aparte, la potencia y la energía que estima Strava, con «≈» y nunca en el mantenimiento; sin mapa | **Garage** (lo estimado va marcado; el pulso) |
+| Estadísticas | Sólo por bici, componente y actividad: totales, velocidad media y máxima, potencia media, energía y una tabla de promedio y máximo por actividad; sin períodos, semanas ni gráficos; casi todo con Premium; un dato que falta se pinta «-» | Período (12 meses, año, año pasado, todo, personalizado); con garage-051, «Ritmo» (velocidad media y máxima, % de subida y subida por hora, sin rodillo ni e-bike), media y máxima por salida (la máxima lleva a su salida), sensores, potencia y energía, también en las fichas de bici y pieza; gráfico por mes o por semana con tendencia; objetivo semanal con historial y «Esta semana»; reparto por bici, material más usado, **gasto y coste por km**; una cifra sin dato no se pinta y una parcial dice en cuántas salidas | **Garage** |
 | Avisos | En la app y notificaciones push (deducidas de Firebase Cloud Messaging y sus canales) | En la app (Inicio, Taller, fichas); canal fuera de la app por definir (garage-027, abierta; depende de garage-024) | **ProBikeGarage** |
 | Fotos y adjuntos | Adjuntos y foto de portada | Fotos privadas WebP (2000 px) con cuota en bici, material e intervención; bucket real pendiente (garage-010) | ProBikeGarage (más tipos) |
 | Exportación | Informe (Premium) | JSON y CSV (ZIP) de todos los registros; fotos sólo como referencia, sin el archivo ni el FIT original | **Garage** |
@@ -64,6 +72,10 @@ garage-037) y los avisos fuera de la app (garage-027, por definir).
 6. **Importación FIT robusta** con correcciones manuales que sobreviven.
 7. **Comparar cuánto dura cada pieza** de una categoría.
 8. **Exportación de todos los registros propios**.
+9. **Estadísticas honestas y en el tiempo** (garage-051): lo estimado por Strava
+   marcado «≈» y fuera del mantenimiento, razones de sumas y no medias de
+   cocientes, cobertura de cada cifra, semanas, objetivo semanal con historial y
+   tendencia.
 
 ## Lo que aún falta, de más a menos impacto
 
@@ -75,8 +87,8 @@ garage-037) y los avisos fuera de la app (garage-027, por definir).
 5. Fotos en un bucket real (garage-010, espera la credencial), otros adjuntos y
    foto de portada.
 6. Catálogo de componentes y alta guiada de una bici.
-7. Potencia, cadencia, temperatura, velocidad, energía, mapa, y medias y máximos
-   por salida.
+7. Mapa y calorías (después de prod), y que el FIT lea velocidad máxima, pulso,
+   cadencia y temperatura (hoy sólo llegan de Strava o a mano; garage-051).
 8. Detalles: intervalos de una sola vez, bici por defecto, cantidad de piezas,
    etiquetas por tipo de actividad (Garage usa perfiles por deporte).
 

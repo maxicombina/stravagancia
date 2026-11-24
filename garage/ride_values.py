@@ -6,7 +6,7 @@ from uuid import UUID
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from .validators import exact_usage_value
+from .validators import exact_temperature_value, exact_usage_value
 
 # The four original measurements. The «pending» criterion and history coverage keep
 # using only these (garage-030 phase 3): elevation and power never make a ride pending.
@@ -15,17 +15,39 @@ CORE_METRICS = ("distance_m", "moving_time_s", "timer_time_s", "elapsed_time_s")
 USAGE_METRICS = (*CORE_METRICS, "elevation_gain_m")
 # Per-ride power and energy: observed and corrected like the others, never materialized.
 POWER_METRICS = ("average_power_w", "max_power_w", "weighted_power_w", "energy_kj")
-# Every measurement of Ride and ActivitySource (precedence, manual corrections, provenance, export).
+# The usage and power measurements of Ride and ActivitySource (precedence, manual corrections, provenance,
+# export, «Quitar lo sincronizado»); garage-051's statistics fields are apart, below.
 RIDE_METRICS = (*USAGE_METRICS, *POWER_METRICS)
 # Alias kept for existing imports; it means the usage metrics, not the power ones.
 METRIC_FIELDS = USAGE_METRICS
-SOURCE_FIELDS = ("started_at", "name", "sport_type", *RIDE_METRICS)
+# garage-051, statistics only: source fields with precedence and provenance, but not RIDE_METRICS,
+# so they never decide «pending», never reach ItemUsage or maintenance, never keep a Strava ride
+# and go last in the export. Sensors in Strava's units, never negative:
+SENSOR_METRICS = ("max_speed_mps", "average_heart_rate_bpm", "max_heart_rate_bpm", "average_cadence_rpm")
+# the only value that may be negative (°C, from -100 to 100):
+SIGNED_METRICS = ("average_temperature_c",)
+# and Strava's estimates without a power meter, kept apart from the measured power, never corrected by hand.
+ESTIMATED_METRICS = ("estimated_average_power_w", "estimated_energy_kj")
+STATISTICS_METRICS = (*SENSOR_METRICS, *SIGNED_METRICS, *ESTIMATED_METRICS)
+# Every decimal of Ride and ActivitySource.
+DECIMAL_FIELDS = (*RIDE_METRICS, *STATISTICS_METRICS)
+SOURCE_FIELDS = ("started_at", "name", "sport_type", *RIDE_METRICS, *STATISTICS_METRICS)
 RIDE_FIELDS = (*SOURCE_FIELDS, "bike", "notes")
+# What a person may correct by hand: everything but the estimates.
+MANUAL_FIELDS = tuple(field for field in RIDE_FIELDS if field not in ESTIMATED_METRICS)
 # Plausibility of the phase-3 observations (FIT parser and Strava adapter): a value
 # beyond these is a device or upload glitch and is stored as unknown, never an error.
-# Manual corrections are the person's own and only need exact_usage_value.
+# Manual corrections are the person's own and only need their exact format (exact_ride_value).
 PLAUSIBLE_MAX = {"elevation_gain_m": Decimal("20000"), "average_power_w": Decimal("2500"), "max_power_w": Decimal("5000"),
                  "weighted_power_w": Decimal("2500"), "energy_kj": Decimal("50000")}
+# garage-051 D8: plausibility of the statistics fields read from Strava, apart from PLAUSIBLE_MAX (maxima only).
+# (minimum, maximum]: 0 is unknown (no sensor, or a manual activity), except for the temperature, whose range is
+# [minimum, maximum] and whose 0 °C is a reading. Beyond them a value is unknown, never an error.
+PLAUSIBLE_RANGE = {"max_speed_mps": (Decimal("0"), Decimal("41.667")),  # 150 km/h
+                   "average_heart_rate_bpm": (Decimal("0"), Decimal("250")), "max_heart_rate_bpm": (Decimal("0"), Decimal("250")),
+                   "average_cadence_rpm": (Decimal("0"), Decimal("200")), "average_temperature_c": (Decimal("-50"), Decimal("60")),
+                   "estimated_average_power_w": (Decimal("0"), Decimal("2500")),
+                   "estimated_energy_kj": (Decimal("0"), Decimal("50000"))}
 ERROR_CODES = ("invalid_file", "invalid_session", "unsupported_sport", "invalid_metric", "conflict", "unexpected_failure",
                "rate_limited", "unauthorized")
 # Classes that reference an ActivitySource; precedence is manual > fit > strava > unknown.
@@ -49,16 +71,30 @@ def plausible(field, value):
     return None if limit is not None and value > limit else value
 
 
+def plausible_statistic(field, value):
+    """An exact statistics value read from Strava, or None outside its range of PLAUSIBLE_RANGE (D8)."""
+    if value is None:
+        return None
+    low, high = PLAUSIBLE_RANGE[field]
+    above = low <= value if field in SIGNED_METRICS else low < value
+    return value if above and value <= high else None
+
+
+def exact_ride_value(field, value):
+    """The exact stored form of a decimal of DECIMAL_FIELDS: only the temperature may be negative."""
+    return exact_temperature_value(value) if field in SIGNED_METRICS else exact_usage_value(value)
+
+
 def encode_manual(values):
-    """Only key presence denotes a manual correction; NULL is intentional."""
-    if not isinstance(values, dict) or not set(values).issubset(RIDE_FIELDS):
+    """Only key presence denotes a manual correction; NULL is intentional. The estimates are never corrected."""
+    if not isinstance(values, dict) or not set(values).issubset(MANUAL_FIELDS):
         raise ValidationError("Choose supported ride fields.", code="invalid_fields")
     encoded = {}
     for field, value in values.items():
         if value is None:
             encoded[field] = None
-        elif field in RIDE_METRICS:
-            encoded[field] = str(exact_usage_value(value))
+        elif field in DECIMAL_FIELDS:
+            encoded[field] = str(exact_ride_value(field, value))
         elif field == "started_at":
             encoded[field] = aware_instant(value).isoformat()
         elif field == "bike":
@@ -74,16 +110,16 @@ def encode_manual(values):
 
 
 def decode_manual(values):
-    if not isinstance(values, dict) or not set(values).issubset(RIDE_FIELDS):
+    if not isinstance(values, dict) or not set(values).issubset(MANUAL_FIELDS):
         raise ValidationError("Unsupported manual field data.", code="invalid_fields")
     decoded = {}
     for field, value in values.items():
         if value is None:
             decoded[field] = None
-        elif field in RIDE_METRICS:
+        elif field in DECIMAL_FIELDS:
             if not isinstance(value, str):
                 raise ValidationError("Stored decimal values must use exact strings.", code="invalid_value")
-            decoded[field] = exact_usage_value(value)
+            decoded[field] = exact_ride_value(field, value)
         elif field == "started_at":
             if not isinstance(value, str):
                 raise ValidationError("Stored instants must use ISO strings.", code="invalid_instant")

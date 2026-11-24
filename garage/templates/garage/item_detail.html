@@ -45,15 +45,22 @@
       <span>{% if m.name == "distance_m" %}km{% elif m.name == "moving_time_s" %}h en movimiento{% else %}salidas{% endif %}</span></div>{% endfor %}
     {% if elevation.value is not None %}<div><b>↑ {{ elevation.value|num }}</b><span>m de desnivel</span></div>{% endif %}
   </div>
-  {% if elevation.value is not None and elevation.missing_values %}<p class="note">{{ elevation.missing_values }} salida{{ elevation.missing_values|pluralize }} sin desnivel: el desnivel es un mínimo. {% include "garage/_elevation_hint.html" %}</p>{% endif %}{% endwith %}
+  <p class="note">Salidas mientras estuvo montada o en un perfil de uso.{% if elevation.value is not None and elevation.missing_values %} {{ elevation.missing_values }} salida{{ elevation.missing_values|pluralize }} sin desnivel: el desnivel es un mínimo. {% include "garage/_elevation_hint.html" %}{% endif %}</p>{% endwith %}
   {% with life=stats.totals.0.metrics.0 %}<p class="note">{% if life.value is not None %}Con lecturas previas: {{ life.value|km }} km en toda su vida{% if life.estimated %} (estimado){% endif %}.{% else %}Sin lectura previa: el uso anterior a Garage es desconocido.{% endif %}</p>{% endwith %}
+  {% include "garage/_ride_summary.html" with part="pace" summary=summary nested=True %}
+  {% if summary|per_ride_rows or summary|sensor_cards %}<details class="more"><summary>Medias, máximos y sensores</summary>
+    {% if summary|per_ride_rows %}<h3 class="sub-h">Por salida</h3>
+    {% include "garage/_ride_summary.html" with part="per_ride" summary=summary %}{% endif %}
+    {% if summary|sensor_cards %}<h3 class="sub-h">Sensores y potencia</h3>
+    {% include "garage/_ride_summary.html" with part="sensors" summary=summary %}{% endif %}
+  </details>{% endif %}
   {% else %}<p class="empty">Uso pendiente de calcular: reconstruye el uso desde el histórico.</p>{% endif %}
 </section>
 
 <section class="panel" aria-labelledby="chart-title">
   <div class="c-head"><h2 id="chart-title">Km por mes</h2><span>Últimos 12 meses · el actual, en curso</span></div>
   {% if chart.empty %}<p class="empty">{% if monthly.trusted %}Aún no hay salidas en estos meses.{% else %}Uso pendiente de calcular.{% endif %}</p>{% else %}
-  {% include "garage/_chart.html" with caption="Km por mes" %}
+  {% include "garage/_chart.html" with caption="Km por mes" buckets=monthly.buckets head="Mes" %}
   {% endif %}
 </section>
 

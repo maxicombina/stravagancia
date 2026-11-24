@@ -54,7 +54,9 @@ potencia desconocidos nunca hacen pendiente una salida.
   `average_watts`, `max_watts`, `weighted_average_watts` (la ponderación propia
   de Strava, no la NP de Garmin) y `kilojoules` (ya en kJ) **sólo si
   `device_watts` es `true`**: la potencia estimada por Strava no es una medida y
-  se guarda como desconocida, sin columna extra. Números con
+  se guarda como desconocida, sin columna extra (desde garage-051, la potencia
+  media y los kJ estimados se guardan aparte, en columnas propias: «Más
+  estadísticas — garage-051»). Números con
   `parse_float=Decimal`; negativo o con más de tres decimales ⇒ desconocido.
 - **Plausibilidad** (FIT y Strava, nunca un error): potencia media y ponderada
   ≤ 2.500 W, máxima ≤ 5.000 W, desnivel ≤ 20.000 m y energía ≤ 50.000 kJ; por
@@ -202,6 +204,76 @@ ninguna escritura en Strava. No es producción
 ni la sustituye: las salidas importadas quedan en la base local de la demo, con
 la misma procedencia `strava` y las mismas reglas de esta página.
 
+## Más estadísticas — garage-051 (22–23 nov 2026)
+
+Spec `.claude/specs/2026-11-22-garage-mas-estadisticas-spec.md` (D8–D18, D29,
+D32, D34; §13, lo que cambió al implementar). Migración local `0013`, sólo
+aditiva: siete columnas `Decimal(20,3)` nulas (desconocido) en `Ride` y
+`ActivitySource`, con un CHECK por columna (no negativas y como mucho
+`MAX_USAGE_VALUE`; la temperatura, de −100 a 100), y la tabla `WeeklyGoal`
+(objetivo semanal, `docs/garage-domain.md` §18).
+
+- **Qué se guarda.** Cinco medidas en las unidades de Strava:
+  `max_speed_mps` (m/s), `average_heart_rate_bpm` y `max_heart_rate_bpm` (ppm),
+  `average_cadence_rpm` (rpm) y `average_temperature_c` (°C, la única que puede
+  ser negativa). Y las dos **estimaciones** de Strava sin potenciómetro,
+  aparte de lo medido: `estimated_average_power_w` (W) y `estimated_energy_kj`
+  (kJ). No van a `RIDE_METRICS`: no deciden «pendiente», no pasan a `ItemUsage`
+  ni al mantenimiento y una corrección a mano de un sensor no conserva una
+  salida en «Quitar lo sincronizado» (no es una medida de uso).
+- **Regla de salud** (decidida por el usuario el 3 nov 2026): de salud, sólo el
+  pulso medio y el máximo de cada salida; nada de series, zonas ni calorías.
+  Nada de GPS ni mapas. Sustituye a «nada de salud» en Strava (matriz de abajo),
+  en la exportación (`docs/garage-export.md`) y en la página Más → Strava.
+- **Strava** (`parse_activity`, listado y detalle por igual): `max_speed`,
+  `average_heartrate`, `max_heartrate`, `average_cadence` y `average_temp`; y,
+  si `device_watts` no es `true`, `average_watts` y `kilojoules` como
+  estimadas. Con potenciómetro (`device_watts: true`), la potencia y los kJ van
+  a sus columnas medidas, como desde la fase 3, y las dos estimadas quedan
+  **nulas** lleguen o no sus claves: una estimación de antes del potenciómetro
+  no sobrevive.
+- **Una clave que no llega no borra.** Cada uno de los siete entra en la
+  observación sólo si su clave viene en el JSON; si viene nula o inservible,
+  es desconocido y borra lo guardado; si no viene, ni se compara ni se
+  sobrescribe. Así el listado de «Sincronizar ahora» no borra lo que trajo el
+  detalle de un aviso. Excepción: `has_heartrate: false` (el `false` de JSON)
+  pone los dos pulsos a nulo vengan o no sus claves. Sin potenciómetro, una
+  estimada cuya clave deja de llegar se conserva (no se ha visto con Strava
+  real). Los campos de antes de garage-051 siguen igual (clave ausente =
+  desconocido).
+- **Formato y plausibilidad.** Sólo `Decimal` o entero exactos con tres
+  decimales como mucho; un `float` u otro tipo es desconocido. Fuera de rango,
+  desconocido, nunca un error, y sólo al leer de Strava: velocidad máxima
+  (0, 41,667] m/s (150 km/h), pulso medio y máximo (0, 250] ppm, cadencia
+  (0, 200] rpm, temperatura [−50, 60] °C, potencia estimada (0, 2.500] W y
+  energía estimada (0, 50.000] kJ (`ride_values.PLAUSIBLE_RANGE`). El 0 es
+  desconocido salvo en la temperatura, donde 0 °C es una lectura.
+- **FIT** no lee los campos nuevos (sus fuentes los dejan desconocidos); en
+  una salida con FIT y Strava, la precedencia toma el de Strava.
+- **A mano.** «Corregir salida» y «Nueva salida manual» admiten los cinco
+  medidos («Velocidad máxima (m/s)», «Pulso medio (ppm)», «Pulso máximo
+  (ppm)», «Cadencia media (rpm)», «Temperatura media (°C)»), sin topes de
+  plausibilidad. Las estimadas nunca se escriben a mano ni salen en la ficha de
+  la salida. Al crear una salida manual, los cinco que se dejan vacíos no se
+  guardan como corrección, para que una fuente que se una después los rellene.
+- **Lo estimado** sólo lo leen las estadísticas (con «≈») y la exportación
+  (columnas propias); nunca el mantenimiento, la ficha de la salida ni los
+  formularios.
+- **Volver a descargar** (base con salidas de Strava anteriores a la `0013`):
+  es la «Importar histórico» de siempre desde la fecha de la primera salida, sin
+  orden nueva. Actualiza los campos nuevos de cada fuente de Strava que traiga
+  el listado; no toca lo corregido a mano, las fuentes retiradas, ni las salidas
+  de FIT o manuales; repetirla no cambia nada. Lo que sólo trae el detalle no se
+  rellena salida a salida (una lectura por salida, como las calorías: después
+  de prod). En producción no hace falta: con el esquema de Neon no puede haber
+  fuentes de Strava y la primera importación ya trae los campos. Qué trajo, sin
+  valores: `garage_sensor_coverage` (TESTING.md, «garage-051»).
+- **Sin comprobar (D32).** La política de la API de Strava sobre guardar el
+  pulso y la temperatura no se leyó para esta tarea: se comprueba antes de
+  desplegar (garage-023, o en el repaso de garage-052). Tampoco se sabe qué trae
+  el listado real del usuario (pulso, cadencia, temperatura; clave ausente o
+  nula sin sensor).
+
 ## Decisión aplicable a las siguientes entregas
 
 Garage usará **archivos de actividades propios del usuario, preferentemente FIT originales de su Edge 840, y entrada manual** como fuente del histórico y de los contadores duraderos. El recorrido elegido es Edge/Garmin Connect → archivo aportado por el usuario → Garage; que la misma salida se envíe también a Strava no cambia esta procedencia.
@@ -249,9 +321,11 @@ Esta tabla define comportamiento del producto; las celdas de archivos/manuales s
 | Bici y material de cada salida | Elección manual, perfiles y montajes; vínculo del archivo solo si verificado | Histórico manual con fechas de vigencia | Recalcular por corrección; no asignar bici por defecto ni inferirla del Edge |
 | Lectura previa de kilómetros/horas/salidas | Usuario introduce valor, instante de corte, origen declarado y si es estimación | Mientras se mantenga el objeto/histórico | Borrar/corregir lectura; origen «Garmin manual» solo cuando realmente procede de Garmin, no de API Strava |
 | Archivo bruto propio | Carga explícita y validación en memoria/temporal; no subir a herramientas de terceros | Borrar temporal tras procesar; no archivar bruto inicialmente | Copia original permanece con usuario; ofrecer exportación normalizada propia |
-| GPS, salud y seriales de sensores | No necesarios para Garage inicial | No persistir | No exportar ni usar comercialmente estos campos en esta fase |
+| GPS, salud y seriales de sensores | No necesarios para Garage inicial; de salud, desde garage-051, sólo el pulso medio y máximo de cada salida (fila siguiente) | No persistir (salvo ese pulso) | No exportar ni usar comercialmente estos campos en esta fase; ese pulso sí se exporta, con su unidad (fila siguiente) |
+| Sensores de la salida (garage-051): velocidad máxima, pulso medio y máximo, cadencia y temperatura medias | Strava (si llega su clave; topes de plausibilidad ⇒ desconocido) o corrección manual; FIT no los lee; nada de series, zonas ni calorías | Igual que salida; no pasan a `ItemUsage` ni al mantenimiento | Precedencia y procedencia por campo como las demás medidas; exportados con su unidad |
+| Potencia y energía estimadas por Strava (garage-051) | Sólo Strava sin potenciómetro (`device_watts` no verdadero), en columnas propias; nunca a mano | Igual que salida; nulas con potenciómetro | Sólo estadísticas (con «≈») y exportación (`watts, estimated by Strava`); nunca mantenimiento ni la ficha de la salida |
 | `gear_id` de Strava | Admitido (garage-030): observación de la fuente Strava; la bici de Garage se elige a mano en `StravaGear` | Mientras exista la fuente o el vínculo; «Quitar lo sincronizado» lo borra | Procedencia `strava` por campo; una corrección manual prevalece; retirar recalcula salidas y uso |
-| Actividades Strava (API, token del propietario) | Admitidas (garage-030): sólo ciclismo; inicio, nombre, deporte, distancia, movimiento, transcurrido, desnivel y, sólo con potenciómetro (`device_watts`), potencia media, máxima, ponderada y kJ; nada de GPS, mapa ni salud | Fuente `strava` por actividad; borrado en Strava confirmado por API (aviso del webhook o ausencia en la semana) ⇒ se borra la fuente; 30 días de token rechazado ⇒ purga como «Quitar lo sincronizado» | Retirable entera («Quitar lo sincronizado»); FIT prevalece en lo que mide; sin reutilizar `Activity` del legado |
+| Actividades Strava (API, token del propietario) | Admitidas (garage-030): sólo ciclismo; inicio, nombre, deporte, distancia, movimiento, transcurrido, desnivel y, sólo con potenciómetro (`device_watts`), potencia media, máxima, ponderada y kJ; sin él, la potencia media y los kJ estimados, aparte (garage-051); velocidad máxima, pulso medio y máximo, cadencia y temperatura (garage-051); nada de GPS ni mapa, y de salud sólo ese pulso | Fuente `strava` por actividad; borrado en Strava confirmado por API (aviso del webhook o ausencia en la semana) ⇒ se borra la fuente; 30 días de token rechazado ⇒ purga como «Quitar lo sincronizado» | Retirable entera («Quitar lo sincronizado»); FIT prevalece en lo que mide; sin reutilizar `Activity` del legado |
 | Respuestas brutas y avisos del webhook | Sólo pistas (`StravaEvent`, sin títulos; también las sintéticas de ausencia, `origin: absence`) | Purga a los 30 días | Nunca exportados ni en el admin |
 | Actividades Strava del legado (`Activity`) | Legado, sin reetiquetar como Garmin o manual | Sin modificación por esta tarea | Garage no las lee (opción C descartada); sólo se cerró el despacho del webhook por atleta |
 | Fotos, inventario e intervenciones | Autoría/aporte legítimo del usuario | Según preferencias y política propia | Exportación y borrado propio; ámbito de la Developer Application pendiente si se mantiene Strava |

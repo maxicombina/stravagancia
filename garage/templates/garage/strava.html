@@ -1,7 +1,7 @@
 {% extends "garage/base.html" %}{% load garage_ui %}
 {% block garage_content %}
 <h1>Strava</h1>
-<p class="lede">Garage lee de Strava tus salidas en bici y tus bicis con el mismo token que Stravagancia. Sólo ciclismo; nada de GPS, mapas ni datos de salud.</p>
+<p class="lede">Garage lee de Strava tus salidas en bici y tus bicis con el mismo token que Stravagancia. Sólo ciclismo; nada de GPS ni mapas, y de salud sólo el pulso medio y máximo de cada salida: nada de series, zonas ni calorías.</p>
 {% if not state.configured %}
 <p class="pending st-review"><svg class="ic sm"><use href="#i-alert"/></svg><span>Sin configurar: GARAGE_STRAVA_USER. Indica en el servidor el usuario de Garage dueño del token de Stravagancia.</span></p>
 {% elif not state.is_owner %}

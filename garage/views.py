@@ -185,7 +185,8 @@ def item_dashboard(request, item, children=()):
             'bulk_snooze': _bulk_snooze(item, wears, worst, [due for due in dues if due.rule.item_id in part_ids], at=now),
             'parts': [{'mount': mount, 'wear': worst.get(mount.item_id)} for mount in parts],
             'previous_parts': previous, 'previous_more': previous_more,
-            'stats': row, 'usage_current': report.materialization_current, 'monthly': series,
+            # Its «Ritmo» and «Por salida» (garage-051 D28): None unless its usage is calculated.
+            'stats': row, 'summary': row.summary if row else None, 'usage_current': report.materialization_current, 'monthly': series,
             'chart': line_chart(series.buckets), 'mounts': mounts, 'current_mount': current,
             'interventions': _with_previous(row.interventions if row else ()), 'user_tz': zone,
             'back_url': reverse('garage:index'), 'back_label': 'Garaje'}
@@ -253,6 +254,8 @@ def bike_dashboard(request, bike):
     from .services.home import HomeAlert, mount_resolver
     from .services.maintenance_due import maintenance_due
     from .services.monthly import monthly_usage
+    from .ride_values import POWER_METRICS, STATISTICS_METRICS
+    from .services.ride_summary import summarize
     from .timezones import user_time_zone
     zone = user_time_zone(request)
     now = timezone.now()
@@ -286,8 +289,10 @@ def bike_dashboard(request, bike):
     from .services.service_usage import bike_spans, previous_spans
     events = list(scoped_inventory(owner, ServiceEvent).filter(bike=bike).select_related('service_type').order_by('-performed_at', '-created_at', '-id'))
     past = [event for event in events if event.performed_at <= now]  # one registered ahead has no usage yet
-    since = previous_spans(bike_spans(list(rides.only('id', 'started_at', 'bike_id', 'distance_m', 'moving_time_s', 'elevation_gain_m')),
-                                      past, now), past)
+    # One list for the usage between interventions and for «Ritmo» and «Por salida» (garage-051 D28): the rides of the tiles, no query more.
+    loaded = list(rides.only('id', 'started_at', 'bike_id', 'sport_type', 'distance_m', 'moving_time_s', 'elevation_gain_m',
+                             *POWER_METRICS, *STATISTICS_METRICS))  # with what summarize() reads (garage-051 B12)
+    since = previous_spans(bike_spans(loaded, past, now), past)
     for event in events:
         event.since = since.get(event.pk)  # usage since the previous one of its type (garage-036)
     return {'attention': [HomeAlert(item_wear, place(item_wear)) for item_wear in wears if item_wear.needs_attention],
@@ -296,7 +301,7 @@ def bike_dashboard(request, bike):
             # A snooze applies to some rule (also ahead of time or still to calculate): its page can change or end it (garage-053).
             'any_snooze': any(item_wear.snooze is not None for item_wear in wears),
             'mounted': [{'mount': m, 'nested': m.bike_id is None, 'wear': worst.get(m.item_id)} for m in mounted],
-            'totals': totals, 'monthly': series, 'chart': line_chart(series.buckets),
+            'totals': totals, 'summary': summarize(loaded), 'monthly': series, 'chart': line_chart(series.buckets),
             'recent': list(rides.order_by('-started_at', '-pk')[:RECENT_RIDES]),
             'events': events,
             'user_tz': zone, 'back_url': reverse('garage:index'), 'back_label': 'Garaje'}

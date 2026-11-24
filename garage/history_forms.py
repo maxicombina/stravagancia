@@ -8,12 +8,13 @@ from django.db import transaction
 from django.utils import timezone
 
 from .forms import ExactUsageDecimalField, LocalDateTimeField
-from .maintenance_forms import SpanishWebMixin, spanish_fields
+from .maintenance_forms import DecimalInput, SpanishWebMixin, spanish_fields
 from .models import Bike, Ride
 from .ordering import by_name
-from .ride_values import RIDE_FIELDS, RIDE_METRICS
+from .ride_values import MANUAL_FIELDS, RIDE_METRICS, SENSOR_METRICS, SIGNED_METRICS
 from .services.ownership import _lock_owner, get_inventory, require_actor, scoped_inventory
 from .services.rides import clear_manual_corrections, correct_ride, create_manual_ride
+from .validators import exact_temperature_value
 from .web_forms import LOCAL_WIDGET, ZONE_HELP, clean_zone, convert_local_fields
 
 FIELD_LABELS = {'started_at': 'Inicio local', 'name': 'Nombre', 'sport_type': 'Modalidad',
@@ -21,9 +22,15 @@ FIELD_LABELS = {'started_at': 'Inicio local', 'name': 'Nombre', 'sport_type': 'M
     'timer_time_s': 'Temporizador (segundos)', 'elapsed_time_s': 'Transcurrido (segundos)',
     'elevation_gain_m': 'Desnivel positivo (metros)', 'average_power_w': 'Potencia media (W)',
     'max_power_w': 'Potencia máxima (W)', 'weighted_power_w': 'Potencia normalizada (W)', 'energy_kj': 'Energía (kJ)',
+    'max_speed_mps': 'Velocidad máxima (m/s)', 'average_heart_rate_bpm': 'Pulso medio (ppm)',
+    'max_heart_rate_bpm': 'Pulso máximo (ppm)', 'average_cadence_rpm': 'Cadencia media (rpm)',
+    'average_temperature_c': 'Temperatura media (°C)',
     'bike': 'Bici', 'notes': 'Notas'}
-# Every ride field is editable here, elevation and power included (garage-030 phase 3).
-FORM_FIELDS = tuple(name for name in RIDE_FIELDS if name in FIELD_LABELS)
+# Every ride field a person may correct is editable here: elevation and power (garage-030 phase 3), and the
+# measured sensors and temperature (garage-051 D15); never Strava's estimates (D11).
+FORM_FIELDS = tuple(name for name in MANUAL_FIELDS if name in FIELD_LABELS)
+# garage-051 D15: left blank when a ride is created, these stay to the sources that may join it later.
+LEFT_TO_SOURCES = (*SENSOR_METRICS, *SIGNED_METRICS)
 
 
 class PeriodForm(SpanishWebMixin, forms.Form):
@@ -88,6 +95,30 @@ class BikeBatchForm(SpanishWebMixin, forms.Form):
         self.fields['bike'].queryset = by_name(scoped_inventory(self.actor, Bike))
 
 
+MEASURE_HELP = 'Vacío: desconocido. Cero: valor conocido. Hasta tres decimales; sin redondeo.'
+
+
+class TemperatureInput(DecimalInput):
+    """°C as typed (garage-051 D15): '-3,5', '−3,5' and '-3.5' are -3.500; from -100 to 100, three decimals, never rounded.
+
+    The only signed ride value. Its box keeps the ordinary keyboard, whose numbers have a minus
+    sign: a decimal keypad (DecimalInput's inputmode) has none. Within ±100 a dot never groups
+    thousands (1.000 °C is already out of range), so '-3.500' is -3.500 too, as a dot reads in the
+    other boxes of the form, instead of DecimalInput's ambiguity error, whose '3000' is refused here.
+    """
+    dot_may_group_thousands = False
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        del self.widget.attrs['inputmode']
+
+    def to_python(self, value):
+        if isinstance(value, str):
+            value = value.replace('\u2212', '-')  # the typographic minus sign
+        parsed = super().to_python(value)
+        return exact_temperature_value(parsed) if parsed is not None else None
+
+
 def ride_fields(form, owner):
     fields = {
         'started_at': LocalDateTimeField(required=False, widget=LOCAL_WIDGET),
@@ -96,9 +127,10 @@ def ride_fields(form, owner):
         'bike': forms.ModelChoiceField(queryset=by_name(scoped_inventory(owner, Bike)), required=False, empty_label='Bici desconocida'),
         'notes': forms.CharField(required=False, widget=forms.Textarea),
     }
-    for name in RIDE_METRICS:
-        fields[name] = ExactUsageDecimalField(required=False, max_digits=20, decimal_places=3,
-            help_text='Vacío: desconocido. Cero: valor conocido. Hasta tres decimales; sin redondeo.')
+    for name in (*RIDE_METRICS, *SENSOR_METRICS):
+        fields[name] = ExactUsageDecimalField(required=False, max_digits=20, decimal_places=3, help_text=MEASURE_HELP)
+    for name in SIGNED_METRICS:
+        fields[name] = TemperatureInput(required=False, max_digits=20, decimal_places=3, help_text=MEASURE_HELP)
     for name in FORM_FIELDS:
         fields[name].label = FIELD_LABELS[name]
         form.fields[name] = fields[name]
@@ -130,7 +162,9 @@ class ManualRideForm(SpanishWebMixin, forms.Form):
         return convert_local_fields(self, super().clean(), ('started_at',))
 
     def save(self):
-        values = {name: self.cleaned_data[name] for name in FORM_FIELDS}
+        # A blank field of today is an explicit unknown (it covers any later source); a blank new one is not (D15).
+        values = {name: self.cleaned_data[name] for name in FORM_FIELDS
+                  if name not in LEFT_TO_SOURCES or self.cleaned_data[name] is not None}
         values['bike'] = values['bike'].pk if values['bike'] else None
         return create_manual_ride(self.actor, **values)
 
@@ -145,9 +179,10 @@ class RideCorrectionForm(ManualRideForm):
         fields = {}
         for name, field in self.fields.items():
             if name in FORM_FIELDS:
+                label = FIELD_LABELS[name]  # only its first letter in lowercase: a unit keeps its case («°C», «W», «kJ»)
                 fields[name + '_mode'] = forms.ChoiceField(choices=[('keep', 'Mantener valor y procedencia'),
                     ('set', 'Corregir manualmente (vacío = desconocido explícito)'),
-                    ('source', 'Quitar corrección manual y volver a fuentes')], initial='keep', label='Acción para ' + FIELD_LABELS[name].lower())
+                    ('source', 'Quitar corrección manual y volver a fuentes')], initial='keep', label='Acción para ' + label[0].lower() + label[1:])
                 value = getattr(self.ride, name)
                 if name == 'started_at' and value is not None:
                     value = value.astimezone(ZoneInfo('UTC')).replace(tzinfo=None)

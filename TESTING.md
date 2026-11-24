@@ -1049,3 +1049,211 @@ subcasos pasan** (189,08 s; la implementación, 2738 en 191,37 s; antes de
 garage-044, 2690). `check`: sin problemas. `makemigrations --check --dry-run`:
 «No changes detected»; migraciones 0001–0012, ninguna nueva. `inspect`: 0 bases
 residuales. Nada en staging. Informe `docs/validation/garage-044.json`.
+
+## garage-051: más estadísticas — 22–23 nov 2026
+
+Spec `.claude/specs/2026-11-22-garage-mas-estadisticas-spec.md` (decisiones
+D1–D34; bloques B1–B18; §13: lo que cambió al implementar, las mutaciones y la
+suite de cada bloque). Contrato en `docs/garage-domain.md` §18; fuentes en
+`docs/garage-data-sources.md` («Más estadísticas — garage-051»); exportación en
+`docs/garage-export.md`. Migración `0013_sensors_and_weekly_goal`, sólo local
+(en Neon siguen `0001`–`0008`): `makemigrations --check --dry-run` debe decir
+«No changes detected». Todas las pruebas usan datos sintéticos; ninguna llama a
+Strava.
+
+**Pruebas nuevas** (además de las que cambian a propósito, listadas en §13):
+
+- `garage/tests_ride_summary.py`: ritmo, medias y máximas por salida, sensores,
+  potencia y energía de un conjunto de salidas (cálculo puro, sin consultas).
+- `garage/tests_weekly.py`, `garage/tests_trend.py` y
+  `garage/tests_weekly_chart.py`: semanas en la zona de quien mira (también las
+  de 167 y 169 h), tendencia y gráfico por semana.
+- `garage/tests_statistics_migration.py`: la `0013`, ida y vuelta desde la
+  `0012`, con sus CHECK.
+- `garage/tests_ride_sensors.py`, `garage/tests_sensor_corrections.py` y
+  `garage/tests_strava_sensors.py`: los campos nuevos en el dominio, la
+  corrección a mano y la ficha de la salida, y la lectura de Strava (cargas
+  sintéticas con las claves de los ejemplos oficiales del listado y del
+  detalle).
+- `garage/tests_weekly_goal.py` y `garage/tests_this_week.py`: el objetivo
+  semanal (servicio y página), «Esta semana» y el objetivo en el gráfico.
+- `garage/tests_sensor_screens.py`: «Sensores y potencia» en Estadísticas y en
+  las fichas.
+- `garage/tests_demo_seed.py`: la guarda de la base del seed y su modo
+  «completar».
+- `garage/tests_sensor_coverage.py`: la orden de cobertura (abajo).
+
+Se ejecutan como el resto, con `garage_test_pg.py run -m pytest … -p
+no:cacheprovider`, nunca dos a la vez.
+
+**Demo ficticia** (`tools/garage_demo_seed.py`, D31). El seed completo sigue
+como antes (sólo con `settings_test` y exactamente `stravagancia_test_demo`, sin
+`--database`) y añade velocidad máxima, pulso (medio y máximo, sólo en los
+últimos 120 días), cadencia (carretera y rodillo), temperatura por estación
+(alguna bajo cero), cuatro salidas `virtual_ride` (tres en una bici «Rodillo») y
+dos `e_bike_ride`, quince actividades sintéticas de Strava sin potenciómetro
+(`device_watts: false`, con potencia y energía estimadas y sin pulso, cadencia
+ni temperatura)
+unidas a las quince salidas de gravel más recientes, sin guardar ninguna cuenta
+de Strava, y dos objetivos: 120 km desde hace diez semanas y 140 desde hace
+cuatro. Una base sembrada antes de garage-051 se completa con
+`tools/garage_demo_seed.py --complete --database <base>`: se niega si `<base>`
+no es la de los ajustes o no está en su lista cerrada (`COMPLETE_DATABASES`,
+sólo `stravagancia_test_demo_051`; nunca la demo principal), toca sólo al usuario
+`demo` y sólo lo que le falta, y una segunda pasada no cambia nada. Más → Strava
+de la demo sigue diciendo «Todavía sin sincronizar», pero cuenta 15 salidas con
+datos de Strava y ofrece «Quitar lo sincronizado».
+
+**Orden de cobertura** (D34). `manage.py garage_sensor_coverage --owner <id>`
+sólo lee (una consulta agrupada para las salidas y otra para las fuentes,
+constantes al crecer las salidas) y nunca imprime un valor,
+un nombre ni una fecha. Por cada campo de estadísticas, y después por la
+potencia media **medida** (que dice qué fuentes traen potenciómetro), da «con
+dato / total», primero de las salidas del dueño (por la modalidad de la
+salida) y después de sus fuentes de Strava **activas** (no retiradas; por la
+modalidad de Strava). Cuenta como dato cualquier valor no nulo, también un 0.
+Una modalidad que no es de ciclismo de Garage sale como «otra modalidad»
+(una escrita a mano no se imprime) y una vacía, «sin modalidad». Un `--owner`
+inexistente o inactivo es un error («Elige un propietario activo existente
+(--owner).»). Ejemplo, contra la demo ficticia de garage-051 (usuario `demo`,
+salidas inventadas y fuentes de Strava sintéticas; no son datos reales):
+
+```text
+Cobertura de los campos de estadísticas: sólo recuentos, sin valores, nombres ni fechas.
+
+Salidas con dato / salidas, por modalidad de la salida:
+max_speed_mps: todas 85/87 · cycling 79/81 · e_bike_ride 2/2 · virtual_ride 4/4
+average_heart_rate_bpm: todas 40/87 · cycling 34/81 · e_bike_ride 2/2 · virtual_ride 4/4
+max_heart_rate_bpm: todas 40/87 · cycling 34/81 · e_bike_ride 2/2 · virtual_ride 4/4
+average_cadence_rpm: todas 43/87 · cycling 39/81 · e_bike_ride 0/2 · virtual_ride 4/4
+average_temperature_c: todas 85/87 · cycling 79/81 · e_bike_ride 2/2 · virtual_ride 4/4
+estimated_average_power_w: todas 15/87 · cycling 15/81 · e_bike_ride 0/2 · virtual_ride 0/4
+estimated_energy_kj: todas 15/87 · cycling 15/81 · e_bike_ride 0/2 · virtual_ride 0/4
+average_power_w (medida, con potenciómetro): todas 14/87 · cycling 14/81 · e_bike_ride 0/2 · virtual_ride 0/4
+
+Fuentes de Strava activas con dato / fuentes, por modalidad de la fuente (la de Strava):
+max_speed_mps: todas 15/15 · gravel_ride 15/15
+average_heart_rate_bpm: todas 0/15 · gravel_ride 0/15
+max_heart_rate_bpm: todas 0/15 · gravel_ride 0/15
+average_cadence_rpm: todas 0/15 · gravel_ride 0/15
+average_temperature_c: todas 0/15 · gravel_ride 0/15
+estimated_average_power_w: todas 15/15 · gravel_ride 15/15
+estimated_energy_kj: todas 15/15 · gravel_ride 15/15
+average_power_w (medida, con potenciómetro): todas 0/15 · gravel_ride 0/15
+
+Total: 87 salidas y 15 fuentes de Strava activas.
+```
+
+Las salidas de gravel de la demo son `cycling` en Garage (salidas manuales) y
+sus fuentes, `gravel_ride` en Strava: por eso cada bloque usa su propia
+modalidad.
+
+### Receta del usuario: la descarga real con la `0013` (spec §10)
+
+La IA nunca llama a Strava ni ve sus valores: esto lo hace el usuario, en su
+Terminal (nunca con `!` dentro de Claude Code), en la máquina con su base local
+de salidas de Strava anteriores a la `0013`. Nada de esto se ha ejecutado
+todavía. Nunca contra Neon.
+
+1. **Que el código llegue.** La rama `garage-051-estadisticas` necesita que el
+   usuario **autorice un push** a `origin` (repositorio público: revisión de
+   fugas antes, como en cada push; sin fusionar nada). Después, desde el
+   checkout principal y sin cambiar su rama ni tocar sus cambios locales:
+
+   ```bash
+   git fetch origin garage-051-estadisticas
+   git worktree add --track -b garage-051-estadisticas ../stravagancia-garage-051 origin/garage-051-estadisticas
+   ```
+
+2. **Que la base exista.** Si el equipo se reinició, el clúster 55433 y su
+   estado de `/private/tmp` ya no están: recrearlo como dice
+   `docs/garage-handoff.md` («Sesión del 29 oct» y «1 nov ~19:50 UTC»), desde el
+   checkout principal y con el `GARAGE_TEST_PYTHON` de la receta «garage-044»:
+   `garage_demo_pg.py start` (clúster vacío) → `pg_restore` de la copia más
+   reciente de la demo de la carpeta de copias que nombra ese documento («1 nov,
+   tarde»: la `…-post-strava.dump`, o una posterior), comprobando antes su
+   sha256 con el `.sha256` de al lado → `migrate` (debe decir que no hay nada que
+   aplicar). Si el clúster sigue en marcha, este paso sobra.
+3. **Una copia antes de migrar** (es la única base con datos reales), con el
+   `pg_dump` del mismo PostgreSQL que usa `garage_demo_pg.py` (`PG`) y sus
+   credenciales sintéticas (`ENV`), a la misma carpeta de copias, con su sha256
+   al lado:
+
+   ```bash
+   PGPASSWORD=stravagancia_test <bin de PostgreSQL de garage_demo_pg.py>/pg_dump -Fc \
+     -h 127.0.0.1 -p 55433 -U stravagancia_test -d stravagancia_test_demo \
+     -f <carpeta de copias>/garage-demo-<fecha>-pre-0013.dump
+   shasum -a 256 <carpeta de copias>/garage-demo-<fecha>-pre-0013.dump \
+     > <carpeta de copias>/garage-demo-<fecha>-pre-0013.dump.sha256
+   ```
+
+4. **Migrar con el código de la rama, desde el worktree.**
+   `garage_local_strava.py` toma el repositorio de su propia ruta y deja pasar
+   `migrate`; `garage_demo_pg.py` no sirve aquí, porque fija el repositorio al
+   checkout principal y migraría con su código. El worktree **no tiene `.env`**
+   (no se sigue en git): las claves no se teclean ni se exportan, sino que el
+   ayudante lee el `.env` que nombra `GARAGE_LOCAL_ENV_FILE` (sólo sus tres
+   claves de Strava; esa variable no pasa al proceso de Django). En una shell
+   nueva, desde la raíz del worktree:
+
+   ```bash
+   export GARAGE_LOCAL_ENV_FILE="$PWD/../stravagancia/.env"   # el .env del checkout principal: una ruta, no un secreto
+   export GARAGE_TEST_PYTHON=<Python de la receta «garage-044»>
+   export GARAGE_STRAVA_USER=maxi
+   python3 tools/handoff/garage_local_strava.py check              # cada clave: «definida (de .env)»
+   python3 tools/handoff/garage_local_strava.py run migrate garage  # debe aplicar sólo la 0013
+   ```
+
+   Si `check` dice «.env: no existe …», la ruta está mal. Por qué no exportar
+   las claves: en zsh, `HIST_IGNORE_SPACE` (el espacio delante de la receta
+   «garage-044») viene desactivada salvo que la configuración la active, y lo
+   tecleado queda además en el historial visible del terminal. Por qué no un
+   enlace `.env` en el worktree: `manage.py` usa por defecto
+   `strava_app.settings`, que llama a `load_dotenv()`, y un `manage.py migrate`
+   sin `--settings` leería las credenciales de Neon desde un árbol que tiene la
+   `0013`. Los pasos 5 a 7 van en esta misma shell (`run` y `serve` no arrancan
+   sin las tres claves). Mientras la base tenga la `0013`, no arrancar contra
+   ella la demo 8766 del checkout principal: su código no conoce la `0013` (no se
+   ha probado).
+5. **La descarga.** `python3 tools/handoff/garage_local_strava.py serve` y, en
+   http://127.0.0.1:8767/garage/ como `maxi`, Más → Strava → «Sincronizar
+   ahora» y **una sola vez** «Importar histórico» con la fecha de su primera
+   salida o una anterior. Si avisa de que ya se importó hace 7 días o menos,
+   marcar «Importar de nuevo igualmente». «Continuar importación» hasta
+   «completado»; ante un `rate_limited`, esperar 15 minutos. Al terminar, parar
+   `serve` (Ctrl-C).
+6. **Qué trajo, sin valores:**
+
+   ```bash
+   python3 tools/handoff/garage_local_strava.py run garage_sensor_coverage --owner 2
+   ```
+
+   y pegarle la salida a la IA (sólo recuentos, como el ejemplo de arriba). Lo
+   que se concluye: un campo con dato en casi todas las fuentes de Strava
+   activas → el listado lo trae; la temperatura (o el pulso, o la cadencia) en 0
+   fuentes cuando el aparato del usuario la mide → sólo llega con el detalle (los
+   avisos del webhook), y las salidas pasadas se quedan sin ella; las estimadas
+   en 0 fuentes aunque haya fuentes sin potenciómetro (el total menos las de
+   `average_power_w (medida, con potenciómetro)`) → revisar `device_watts` antes
+   de seguir. Que haya menos estimadas que fuentes sin potenciómetro es normal:
+   una actividad sin potenciómetro cuyo `average_watts` (o `kilojoules`) nunca
+   llega, o llega nulo, queda sin estimada, y una estimada fuera de rango (0 o
+   menos, más de 2.500 W o más de 50.000 kJ) se guarda como desconocida.
+7. **Volver atrás, si hace falta**, desde el mismo worktree y la misma shell:
+   `python3 tools/handoff/garage_local_strava.py run migrate garage 0012`. La
+   `0013` es reversible: quita las columnas nuevas y la tabla de los objetivos,
+   con lo que la descarga trajo en ellas; lo de antes queda. Último recurso:
+   clúster nuevo y `pg_restore` de la copia del paso 3.
+
+En producción (tras garage-023) no hay nueva descarga: con el esquema de Neon no
+puede existir ninguna fuente de Strava, y la `0010`–`0013` llegan en el mismo
+despliegue, así que la primera «Importar histórico» ya trae los campos nuevos;
+las salidas nuevas llegan con el aviso (el detalle). La misma orden de
+cobertura sirve allí si hace falta. Donde no hay datos reales (la demo
+ficticia), no hay nada que descargar.
+
+**Sin verificar en local:** qué trae el listado de Strava en las actividades del
+usuario (pulso, cadencia, temperatura; clave ausente o nula sin sensor; qué
+llega en salidas manuales, de rodillo o de e-bike), la política de Strava sobre
+guardar pulso y temperatura (D32), cómo lo hace ProBikeGarage en lo que «no se
+sabe» (spec §2.1) y el aspecto en un teléfono real.

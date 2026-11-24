@@ -585,23 +585,41 @@ class RideValues(models.Model):
     max_power_w = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
     weighted_power_w = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
     energy_kj = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
+    # garage-051: sensors in Strava's units (m/s, bpm, rpm, °C; only the temperature may be negative)
+    # and Strava's estimates without a power meter, kept apart from the measured power and energy.
+    # Never usage nor maintenance. Statistics and the export read all seven; the ride's own sheet and hand
+    # corrections, only the five measured: the estimates are never shown on the ride nor corrected (D11).
+    # Unknown when NULL.
+    max_speed_mps = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
+    average_heart_rate_bpm = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
+    max_heart_rate_bpm = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
+    average_cadence_rpm = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
+    average_temperature_c = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
+    estimated_average_power_w = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
+    estimated_energy_kj = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
 
     class Meta:
         abstract = True
-        constraints = [models.CheckConstraint(
+        constraints = [*(models.CheckConstraint(
             condition=models.Q(**{f"{field}__isnull": True}) | models.Q(**{f"{field}__gte": 0, f"{field}__lte": MAX_USAGE_VALUE}),
             name=f"garage_%(class)s_{field}_valid") for field in
             ("distance_m", "moving_time_s", "timer_time_s", "elapsed_time_s",
-             "elevation_gain_m", "average_power_w", "max_power_w", "weighted_power_w", "energy_kj")]
+             "elevation_gain_m", "average_power_w", "max_power_w", "weighted_power_w", "energy_kj",
+             "max_speed_mps", "average_heart_rate_bpm", "max_heart_rate_bpm", "average_cadence_rpm",
+             "estimated_average_power_w", "estimated_energy_kj")),
+            models.CheckConstraint(
+                condition=models.Q(average_temperature_c__isnull=True)
+                | models.Q(average_temperature_c__gte=-100, average_temperature_c__lte=100),
+                name="garage_%(class)s_average_temperature_c_valid")]
 
     def clean_fields(self, exclude=None):
-        from .ride_values import RIDE_METRICS
+        from .ride_values import DECIMAL_FIELDS, exact_ride_value
         exclude = set(exclude or ())
         errors = {}
-        for field in RIDE_METRICS:
+        for field in DECIMAL_FIELDS:
             if field not in exclude and getattr(self, field) is not None:
                 try:
-                    setattr(self, field, exact_usage_value(getattr(self, field)))
+                    setattr(self, field, exact_ride_value(field, getattr(self, field)))
                 except ValidationError as error:
                     errors[field] = error.error_list
                     exclude.add(field)
@@ -614,14 +632,14 @@ class RideValues(models.Model):
 
     def clean(self):
         super().clean()
-        from .ride_values import RIDE_METRICS
+        from .ride_values import DECIMAL_FIELDS, exact_ride_value
         errors = {}
         if self.started_at is not None and (not isinstance(self.started_at, datetime) or timezone.is_naive(self.started_at)):
             errors["started_at"] = ValidationError("Enter an aware instant.", code="invalid_instant")
-        for field in RIDE_METRICS:
+        for field in DECIMAL_FIELDS:
             if getattr(self, field) is not None:
                 try:
-                    setattr(self, field, exact_usage_value(getattr(self, field)))
+                    setattr(self, field, exact_ride_value(field, getattr(self, field)))
                 except ValidationError as error:
                     errors[field] = error
         if errors:
@@ -1298,3 +1316,27 @@ class StravaEvent(models.Model):
 
     def __str__(self):
         return f"Strava {self.aspect_type} {self.object_type} {self.object_id}"
+
+
+class WeeklyGoal(OwnedResource):
+    """garage-051: weekly km goal with history. Each row holds from its Monday on.
+
+    A week takes the row with the latest valid_from on or before its Monday; a week
+    before the first row takes the first one. NULL distance_m is «no goal from this
+    Monday»; one row per owner and Monday. Never part of usage nor maintenance.
+    """
+    valid_from = models.DateField()
+    distance_m = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True)
+
+    class Meta:
+        ordering = ("valid_from", "id")
+        constraints = [
+            models.UniqueConstraint(fields=("owner", "valid_from"), name="garage_weeklygoal_one_per_week"),
+            models.CheckConstraint(condition=models.Q(distance_m__isnull=True)
+                                   | models.Q(distance_m__gte=1000, distance_m__lte=2000000),
+                                   name="garage_weeklygoal_distance_valid"),
+            models.CheckConstraint(condition=models.Q(valid_from__iso_week_day=1), name="garage_weeklygoal_monday"),
+        ]
+
+    def __str__(self):
+        return f"Weekly goal from {self.valid_from.isoformat()}: {self.distance_m} m"

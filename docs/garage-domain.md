@@ -567,6 +567,8 @@ en Inicio marcan el mínimo («↑ ≥ 2.000 m») cuando alguna salida no lo tra
 gráfico mensual de desnivel dice cuántas salidas de esos meses no lo registran,
 con la misma indicación para completarlo. La potencia media de un período no es aditiva: no se suma ni se muestra aquí
 (queda para más adelante, p. ej. media ponderada por tiempo con cobertura).
+**Enmienda garage-051:** desde entonces Estadísticas la muestra ponderada por el
+tiempo en movimiento, con su cobertura y «≈» si entra alguna estimada (§18).
 
 ## 16. Strava como fuente (garage-030, fases 1–2, modo token)
 
@@ -813,3 +815,218 @@ Nulo ⇒ no se pinta nada. Sin JavaScript nuevo; `.stats.four` es la única regl
 CSS nueva. Los formularios de corrección y de salida manual admiten los cinco
 campos (vacío = desconocido explícito, como los demás).
 
+
+## 18. Más estadísticas (garage-051)
+
+Spec `.claude/specs/2026-11-22-garage-mas-estadisticas-spec.md` (D1–D34; §13,
+lo que cambió al implementar). Migración `0013_sensors_and_weekly_goal` (local;
+en Neon sólo con el despliegue de garage-023), sólo aditiva: catorce columnas
+nulas con sus catorce CHECK y la tabla `WeeklyGoal` con tres restricciones;
+reversible (`migrate garage 0012` quita las columnas y la tabla, con lo que
+guarden). Fuentes y lectura de Strava: `docs/garage-data-sources.md` («Más
+estadísticas — garage-051»); exportación: `docs/garage-export.md`.
+
+**Campos.** `Ride` y `ActivitySource` (`RideValues`): `max_speed_mps`,
+`average_heart_rate_bpm`, `max_heart_rate_bpm`, `average_cadence_rpm`,
+`average_temperature_c`, `estimated_average_power_w` y `estimated_energy_kj`,
+`Decimal(20,3)` nulos en las unidades de Strava (m/s, ppm, rpm, °C, W, kJ).
+CHECK `garage_<modelo>_<campo>_valid`: [0, `MAX_USAGE_VALUE`]; la temperatura,
+[−100, 100]. Formato exacto con `exact_ride_value`: la temperatura pasa por
+`exact_temperature_value` (con signo; «-0» se guarda `0.000`) y el resto por
+`exact_usage_value`.
+
+**Tuplas** (`garage/ride_values.py`). `SENSOR_METRICS` (velocidad máxima, pulso
+medio y máximo, cadencia), `SIGNED_METRICS` (temperatura), `ESTIMATED_METRICS`
+(las dos estimadas) y `STATISTICS_METRICS` (las siete, en ese orden) van al
+final de `SOURCE_FIELDS` y `RIDE_FIELDS`: precedencia y procedencia por campo
+como siempre (manual > FIT > Strava). **No** están en `CORE_METRICS`,
+`USAGE_METRICS` ni `RIDE_METRICS`: no deciden «pendiente», no pasan a
+`ItemUsage`, ni a reglas, aplazamientos o `maintenance_due`, y no son
+`MEASUREMENT_FIELDS` (una salida cuyo único arreglo a mano es un sensor se borra
+con «Quitar lo sincronizado»). `MANUAL_FIELDS` es todo `RIDE_FIELDS` salvo las
+estimadas: `encode_manual` las rechaza, y una instantánea que no sea de Strava
+(FIT) que las traiga también, aunque sea a nulo.
+
+**`WeeklyGoal`** (dueño, `valid_from`, `distance_m`): `valid_from` es el lunes
+local desde el que vale (fecha, obligatoria; CHECK de día ISO 1);
+`distance_m`, metros en [1.000, 2.000.000] o nulo («sin objetivo desde ese
+lunes»); una fila por dueño y lunes; orden (`valid_from`, `id`).
+
+**Qué salidas cuentan.** Período: todas las del dueño con inicio en
+[desde, hasta), de cualquier modalidad, con o sin bici. Bici: las suyas.
+Pieza: sus filas `ItemUsage` (sólo con el uso calculado), unidas en Python por
+`ride_id` con las salidas ya cargadas. **«Ritmo»** (velocidad media y máxima,
+% de subida y subida por hora) deja fuera por su modalidad `virtual_ride`,
+`indoor_cycling`, `e_bike_ride` y `e_mountain_bike_ride` (comparada sin
+espacios y en minúsculas); una modalidad vacía o desconocida cuenta, y una
+salida de rodillo guardada como `cycling` (Strava con `trainer: true`, un FIT)
+también: Garage no sabe que es de rodillo. El resto (medias y máximas por
+salida, sensores, potencia, energía y el objetivo) cuenta todas.
+
+**Cifras** (`services/ride_summary.py`, función pura, `Decimal` con 50 dígitos;
+se redondea sólo al pintar, al más cercano y hacia arriba en el medio, salvo el
+tiempo, que trunca al minuto como la ficha de la salida). Con d = distancia,
+t = tiempo en movimiento y e = desnivel:
+
+| Cifra | Cálculo | Salidas que entran |
+|---|---|---|
+| Velocidad media (km/h) | Σd / Σt | de «Ritmo» con d > 0 y t > 0 (la regla de `ride_speed`) |
+| % de subida y m/km | 100 × Σe / Σd y 1000 × Σe / Σd | de «Ritmo» con e conocido y d > 0 |
+| Subida por hora (m/h) | Σe / Σt en horas | de «Ritmo» con e conocido y t > 0 |
+| Velocidad máxima (km/h) | la mayor `max_speed_mps` × 3,6 | de «Ritmo» con el dato |
+| Media y máxima por salida: distancia, tiempo, desnivel | Σx / nº de salidas con x; la mayor, con su salida | con x (un 0 conocido cuenta) |
+| Pulso medio, cadencia, temperatura, potencia media | Σ(x × t) / Σt | con x y t > 0 |
+| Pulso máximo, potencia máxima | la mayor | con el dato; la potencia, sólo medida |
+| Energía total (kJ) | ΣE | con E |
+| Media y máxima por salida: energía y potencia normalizada | como la distancia | con el dato; la normalizada, sólo medida |
+
+- Siempre razones de sumas, nunca medias de cocientes. Ningún denominador
+  puede ser 0.
+- La potencia media y la energía de una salida son la **medida** si se conoce
+  (también un 0 corregido a mano) y, si no, la **estimada** de Strava. Una
+  media lleva «≈» si alguna de sus salidas usó la estimada; una máxima, si la
+  usa su salida. La potencia máxima y la normalizada son sólo medidas. La
+  normalizada nunca se junta en una cifra del período: sólo media y máxima por
+  salida (lo guardado de Strava es su ponderación propia, no la NP de Garmin).
+- Empate en una máxima: la de inicio más antiguo y, después, la de menor `id`.
+  La máxima enlaza a la revisión de su salida (con `?next=` de vuelta).
+- **Sin dato no es cero.** Una cifra que no tiene ninguna salida no se pinta
+  (ni «0» ni «—»); un grupo sin ninguna, tampoco. Si sólo la tienen algunas, una
+  nota lo dice. En «Ritmo», sobre las salidas que entran en él («Velocidad media
+  de 78 de 80 salidas; subida por hora en 70.») y cuántas quedan fuera («6
+  salidas de rodillo o e-bike (por su modalidad) no cuentan aquí.»). En
+  «Sensores y potencia», sobre **todas** las salidas del conjunto, también las
+  que «Ritmo» deja fuera, con «pulso» una sola vez si el medio y el máximo
+  cubren las mismas («Pulso en 40 de 80 salidas; cadencia en 12.»), «Energía en
+  N de M salidas: el total es un mínimo.» y la nota de lo estimado («≈: estimada
+  por Strava (sin potenciómetro) en 25 de 30 salidas. No cuenta para el
+  mantenimiento.»). El recuento a 0 no lo da la pantalla: lo da
+  `garage_sensor_coverage` (TESTING.md, «garage-051»).
+- Formatos: km/h y % con un decimal; m/km, m/h, ppm, rpm, W y kJ enteros;
+  temperatura con un decimal, signo «-» y sin «+», y «0» cuando redondea a cero
+  (−0,04 es «0»; −0,05, «-0,1»); tiempo «3 h 41»; «%» tras un espacio normal
+  («1,4 %»); «°C» con el signo de grado;
+  «≈» unido a su cifra con un espacio de no separación y «(estimada)» para
+  lectores de pantalla.
+
+**Pantallas.** Estadísticas, de arriba abajo: «Esta semana» → chips del
+período → lede y tarjetas de siempre → «Ritmo» (hasta cuatro tarjetas) →
+gráfico → «Por salida» (tabla Media | Máxima) → «Sensores y potencia» (hasta
+siete tarjetas, en filas de hasta cuatro) → «Por bici», «Material más usado»,
+«Gasto» e informe detallado. La rejilla depende de cuántas tarjetas salen (4 →
+`.stats.four`; 3 o 2 → `.stats`; 1 → `.stats.two`). Con filtro de bici,
+categoría u objeto (Personalizado), sólo el informe detallado, como antes. Ficha
+de bici y de pieza: «Ritmo» dentro de la tarjeta de uso y un desplegable
+«Medias, máximos y sensores» con «Por salida» y «Sensores y potencia»; en la
+pieza, sólo con el uso calculado. Ficha de la salida: los cinco medidos que
+tenga, en filas de hasta cuatro (nunca lo estimado); sin ninguno, no sale nada.
+
+**Semanas** (`services/weekly.py`, función pura sobre las salidas que
+`statistics()` ya cargó). Del lunes 00:00 al lunes siguiente 00:00 en la zona de
+quien mira (cookie `garage_tz`; por defecto, Madrid): medianoches locales
+pasadas a instantes, así que la semana del cambio de hora dura 167 o 169 h. Una
+semana sin salidas vale 0; una cuyas salidas no tienen ninguna el dato,
+desconocida; `missing` cuenta las que no lo tienen. La semana en curso va
+marcada y acaba en el instante actual. Etiqueta: el mes corto en el primer lunes
+de cada mes («nov») y, si no, el día («16»); nombre «16–22 nov 2026», «26 oct –
+1 nov 2026» o «28 dic 2026 – 3 ene 2027». En Estadísticas, chips «Por mes · Por
+semana» (`?group=week`): las 12 últimas semanas en «12 meses», «Este año» y
+«Todo»; «Año pasado» sólo tiene meses y «Personalizado», ningún gráfico, como
+antes. Todos los chips conservan período, `chart` y lo pedido en `group`. Las
+fichas siguen por mes.
+
+**Objetivo semanal** (`services/goals.py`; página «Objetivo semanal»,
+`statistics/weekly-goal/`). A la semana del lunes L le toca la fila con el mayor
+`valid_from` ≤ L (fechas, así que cambiar de zona no lo mueve de semana); antes
+de la primera fila, la primera (el primer objetivo vale también hacia atrás); sin
+filas, ninguno. `set_weekly_goal(actor, metros, *, tz, at=None)` toma el
+cerrojo del dueño, lee «ahora» después (nunca acepta un instante futuro) y
+calcula el lunes L de la semana en curso en `tz`:
+- si ya vale ese objetivo en L y no hay fila del lunes siguiente, no escribe
+  nada (quitar sin objetivo tampoco);
+- si hay una fila **más de una semana por delante** de L, lo rechaza («Ya hay
+  un objetivo desde una semana posterior; el historial no se reescribe.») sin
+  escribir: sólo puede venir de una llamada anterior con otro `at`, porque un
+  cambio de zona mueve el lunes una semana como mucho. La página guarda
+  siempre «ahora» y no lo ve nunca;
+- borra la fila del lunes siguiente (sólo existe tras un cambio de zona cerca de
+  la medianoche del lunes): lo último que se guarda manda desde L;
+- con metros, crea o cambia la fila de L; para quitar, pone a nulo la de L si
+  hay alguna fila anterior y, si no, la **borra**: se vuelve a cero filas y el
+  siguiente primer objetivo vuelve a valer hacia atrás. La primera fila nunca es
+  nula.
+
+La página pide «Km por semana» (`DecimalInput`: «65,5» y «1.500,5» valen,
+«2.000» es ambiguo, «65,50» cuenta como dos decimales) de 1 a 2.000 con un
+decimal como mucho («Escribe los km de una semana, de 1 a 2.000, con un decimal
+como mucho.»), con «Guardar objetivo», «Cancelar» y, si hay objetivo, «Quitar
+objetivo». Al guardar vuelve a Estadísticas con «Objetivo semanal: 65 km desde
+esta semana.» o «Sin objetivo semanal desde esta semana.». `GET` no escribe; sin
+`pk`: sólo el propio. 7 consultas, las mismas con 1 fila que con 20.
+
+**«Esta semana»** (arriba de Estadísticas, en los cuatro chips y en
+Personalizado sin filtro; siempre en la zona de quien mira). Con objetivo: anillo
+con lo hecho («42») y «de 65 km», el porcentaje («64 %») y «Quedan 23 km; la
+semana acaba el domingo 22.» («Queda 1 km» en singular) u «Objetivo cumplido.».
+Lo hecho y el porcentaje se redondean hacia abajo y lo que queda hacia arriba,
+así que nunca dice «cumplido» sin estarlo: cumplido es la suma conocida ≥ el
+objetivo en metros exactos (64,96 de 65 km da «Quedan 0,1 km» y «99 %»). Con
+salidas sin distancia en la semana: «≥ 42», «≥ 64 %», «Quedan como mucho …» y
+«1 sin distancia: los km son un mínimo.». El anillo usa el color de la marca,
+lleno al 100 % y más intenso desde el 150 % y el 200 % (los umbrales de los
+anillos de mantenimiento). Debajo, el recuento de las semanas anteriores: de las
+11 anteriores, M = las completas con objetivo que **empiezan** en la primera
+salida del dueño o después (la que la contiene no cuenta, salvo que empiece
+justo entonces), y N = las cumplidas: «Cumplido en N de las M semanas
+anteriores.» (y «K sin saber: hay salidas sin distancia.»); con M = 1,
+«Semana anterior: cumplido.» («no cumplido.», «sin saber (hay salidas sin
+distancia).») si es la anterior y, si no, por su lunes: «Semana del 28 sep:
+cumplido.»; con M = 0 o sin objetivo esta semana, nada. Sin objetivo: «42 km
+esta semana · 3 salidas», «Sin objetivo semanal.» y «Definir objetivo
+semanal». Los enlaces «Cambiar objetivo» y «Definir objetivo semanal» miden
+44 px de alto.
+
+**Objetivo y tendencia en los gráficos.** En el gráfico por semana de km, el
+objetivo es una línea en escalón (cada semana el suyo; una semana sin objetivo,
+sin línea) y el globo dice «… · objetivo 140 km». Junto a su objetivo, los km
+de una semana se redondean **hacia abajo** también en el globo, las etiquetas y
+el resumen del gráfico, con «≥» si una salida de esa semana no tiene distancia:
+64,96 de 65 nunca se lee «65 km · objetivo 65 km». Las semanas sin objetivo, el
+gráfico mensual, el de desnivel y los de las fichas redondean como siempre. La
+leyenda dice «Objetivo: 65 km» (el último que pinta la línea) y la tendencia.
+**Tendencia** (`charts.trend`): recta de mínimos cuadrados exacta sobre los
+períodos del gráfico, con su posición como eje x; los vacíos valen 0 y cuentan.
+Quedan fuera el período en curso, los desconocidos, los que tienen salidas sin
+el dato y los que empiezan antes de la primera salida del dueño. Con menos de 4
+puntos no hay recta y se dice la primera causa: «Sin tendencia: el gráfico
+tiene menos de 4 meses completos.», «… hacen falta al menos 4 meses completos
+desde tu primera salida.» o «… hay salidas sin desnivel en demasiados meses.»
+(«semanas completas», «demasiadas semanas» por semana). Con recta: «Tendencia:
+sube 3 km por semana», «… baja 20 m por mes» o «Tendencia: estable» (pendiente
+que redondea a 0 en la unidad del gráfico); la recta se corta en el 0. En los
+dos gráficos de Estadísticas (por mes y por semana, km y desnivel); no en las
+fichas. Tres trazos distintos, también con colores forzados: semana o mes en
+curso `3 4`, objetivo `6 4` y tendencia de puntos (`0 5`).
+
+**Consultas.** `statistics()` carga una vez todas las salidas del dueño, sin
+filtro de fecha (es un contrato), con la modalidad y los campos nuevos en su
+`.only`; de esas filas salen, sin consultas, el resumen del período, la serie
+semanal, la primera salida y el resumen de la pieza (sólo con filtro de objeto).
+`weekly_goals=True` lee los objetivos en la misma instantánea: +1 consulta (sin
+pedirlo, `weekly_goals` vale `None`). Estadísticas: 30 consultas por mes y 25
+por semana (por semana no se llama a `monthly_usage`), constantes al crecer
+salidas, semanas y objetivos; con filtro de bici, categoría u objeto no lee los
+objetivos. Fichas de bici (34) y de pieza (47), sin consultas nuevas.
+
+**Coste de los CHECK nuevos.** Cada uno cuesta 3 consultas en cada validación
+completa (`full_clean`) de una salida o de una fuente: una salida manual pasa de
+51 a 72 consultas, una corrección de 50 a 71 y una sesión FIT nueva de 129 a 192
+(un paso de 20 sesiones, unas 1.260 más). La sincronización de Strava no
+cambia: valida por la vía de lotes. Medirlo contra la base de producción al
+desplegar (garage-023).
+
+**Fuera de esta tarea.** Calorías y el detalle de cada salida pasada (después de
+prod); que el FIT lea los campos nuevos; lo estimado en la ficha de la salida;
+objetivo mensual o por bici; tendencia en las fichas; la marca `trainer` de
+Strava. Pendiente de comprobar antes de desplegar: la política de Strava sobre
+guardar pulso y temperatura (D32).

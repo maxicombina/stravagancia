@@ -7,3 +7,6 @@
 {% with power=ride|power_figures %}{% if power %}<div class="stats{% if power|length == 4 %} four{% elif power|length == 2 %} two{% endif %}" role="group" aria-label="Potencia y energía">
   {% for figure, caption in power %}<div><b>{{ figure }}</b><span>{{ caption }}</span></div>{% endfor %}
 </div>{% endif %}{% endwith %}
+{% for row in ride|sensor_figures|tile_rows %}<div class="{{ row|length|stats_class }}" role="group" aria-label="Velocidad máxima y sensores">
+  {% for figure, caption in row %}<div><b>{{ figure }}</b><span>{{ caption }}</span></div>{% endfor %}
+</div>{% endfor %}

@@ -1,7 +1,10 @@
+from decimal import Decimal
+
 from django import forms
+from django.core.exceptions import ValidationError
 
 from .forms import LocalDateTimeField
-from .maintenance_forms import SpanishWebMixin
+from .maintenance_forms import DecimalInput, SpanishWebMixin
 from .models import Bike, Category, Item
 from .ordering import by_name
 from .services.ownership import get_inventory, require_actor, scoped_inventory
@@ -35,3 +38,23 @@ class StatisticsForm(SpanishWebMixin, forms.Form):
         if start is not None and end is not None and start >= end:
             self.add_error("started_to", "El final debe seguir al inicio.")
         return cleaned
+
+
+GOAL_ERROR = "Escribe los km de una semana, de 1 a 2.000, con un decimal como mucho."
+GOAL_HELP = ("De lunes a domingo, con todas tus salidas. Vale desde esta semana; las anteriores conservan el objetivo que tenían. "
+             "El primero vale también para las semanas anteriores.")
+
+
+class GoalKmInput(DecimalInput):
+    """The app's decimal field, with one message for the range and the decimals: «0,25» breaks both and says it once."""
+
+    def run_validators(self, value):
+        try:
+            super().run_validators(value)
+        except ValidationError:
+            raise ValidationError(GOAL_ERROR, code="goal_range") from None
+
+
+class WeeklyGoalForm(SpanishWebMixin, forms.Form):
+    """Km of a week (garage-051 D21, §6.5): from 1 to 2.000, one decimal at most; the view turns them into metres."""
+    km = GoalKmInput(label="Km por semana", min_value=Decimal(1), max_value=Decimal(2000), decimal_places=1, help_text=GOAL_HELP)

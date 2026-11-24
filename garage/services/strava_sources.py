@@ -45,9 +45,9 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from garage.models import ActivitySource, Bike, Ride, StravaAccount, StravaEvent, StravaGear, UsageOverride
-from garage.ride_values import POWER_METRICS, RIDE_FIELDS, RIDE_METRICS, SOURCE_FIELDS, aware_instant, plausible
+from garage.ride_values import (ESTIMATED_METRICS, POWER_METRICS, RIDE_FIELDS, RIDE_METRICS, SOURCE_FIELDS, aware_instant,
+                                exact_ride_value, plausible, plausible_statistic)
 from garage.sports import CYCLING_KEYS, strava_sport
-from garage.validators import exact_usage_value
 from .ownership import InventoryNotFound, _lock_owner, get_inventory, require_actor
 from .rides import _error, _mutate, _recalculate, _validate, _validate_trusted
 
@@ -64,6 +64,14 @@ GEAR_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,40}")
 OBSERVED = {"distance_m": "distance", "moving_time_s": "moving_time", "elapsed_time_s": "elapsed_time",
             "elevation_gain_m": "total_elevation_gain", "average_power_w": "average_watts", "max_power_w": "max_watts",
             "weighted_power_w": "weighted_average_watts", "energy_kj": "kilojoules"}
+# garage-051: Garage statistics field -> Strava activity key, read only when the key comes (D14). The estimates share
+# the power keys and are read only without a power meter (D9). The heart rate is health data, read since the user's
+# decision of 3 Nov 2026; has_heartrate false clears it.
+STATISTICS_OBSERVED = {"max_speed_mps": "max_speed", "average_heart_rate_bpm": "average_heartrate",
+                       "max_heart_rate_bpm": "max_heartrate", "average_cadence_rpm": "average_cadence",
+                       "average_temperature_c": "average_temp", "estimated_average_power_w": "average_watts",
+                       "estimated_energy_kj": "kilojoules"}
+HEART_RATE_FIELDS = ("average_heart_rate_bpm", "max_heart_rate_bpm")
 
 
 def identity_hash(athlete_id, activity_id):
@@ -79,12 +87,15 @@ class StravaObservation:
     gear_id: str
 
 
-def _metric(value):
-    """Exact Decimal or int from parse_float=Decimal JSON; anything else is unknown, never a float."""
+def _metric(value, field=None):
+    """Exact Decimal or int from parse_float=Decimal JSON; anything else is unknown, never a float.
+
+    Only the temperature may be negative (exact_ride_value); every other field, as before.
+    """
     if value is None or isinstance(value, (bool, float)) or not isinstance(value, (int, Decimal)):
         return None
     try:
-        return exact_usage_value(value)
+        return exact_ride_value(field, value)
     except ValidationError:
         return None
 
@@ -120,11 +131,23 @@ def parse_activity(data):
     gear = gear if isinstance(gear, str) and GEAR_PATTERN.fullmatch(gear) else ""
     values = {"started_at": _start(data.get("start_date")), "name": name, "sport_type": sport or "",
               "timer_time_s": None}  # Strava has no timer time: unknown, never moving time.
-    # Without a power meter (device_watts not true) Strava estimated the power: not a measurement, unknown.
+    # Without a power meter (device_watts not true) Strava estimated the power: not a measurement, so the measured
+    # columns stay unknown and the estimate goes apart (below).
     measured_power = data.get("device_watts") is True
     for field, key in OBSERVED.items():
         values[field] = None if field in POWER_METRICS and not measured_power else plausible(field, _metric(data.get(key)))
-    return StravaObservation(activity_id, athlete_id, sport, {field: values[field] for field in SOURCE_FIELDS}, gear)
+    # garage-051 (D14): a statistics field only when its key comes, so a list without it never clears what a detail
+    # brought; with the key null or unusable, it is unknown and clears. With a power meter the estimates are unknown
+    # whether their keys come or not (D9), so an estimate stored before the meter never survives it.
+    for field, key in STATISTICS_OBSERVED.items():
+        if field in ESTIMATED_METRICS and measured_power:
+            values[field] = None
+        elif key in data:
+            values[field] = plausible_statistic(field, _metric(data[key], field))
+    if data.get("has_heartrate") is False:  # no heart rate on Strava (any more): unknown, whether its keys come or not
+        values.update(dict.fromkeys(HEART_RATE_FIELDS))
+    # Only the fields read (garage-051 D14): a field left out is neither compared nor overwritten when stored.
+    return StravaObservation(activity_id, athlete_id, sport, {field: values[field] for field in SOURCE_FIELDS if field in values}, gear)
 
 
 def parse_for(account, data, *, require_athlete=False):

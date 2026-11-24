@@ -3,6 +3,7 @@
 :root { /* Anillos · claro */
   --bg: #F5F3EF; --surface: #FFFFFF; --surface-2: #EFEBE4; --line: #E4DFD7; --ink: #1C1A21; --ink-2: #5D5866; --field: #8C8694;
   --primary: #5536C8; --on-primary: #FFFFFF; --primary-soft: #ECE6FD; --focus: #C2410C;
+  --primary-150: #3B2296; --primary-200: #22115A; --goal: #0F766E;
   --due: #D2312F; --due-soft: #FCE4E2; --due-150: #7A1730; --due-150-soft: #F6E0E5; --due-200: #1C1A21; --due-200-soft: #E2DFE5;
   --soon: #B86200; --soon-soft: #FFEFD2; --ok: #1E8449; --ok-soft: #DDF3E5; --nodata: #7A7482; --nodata-soft: #EEEBF0;
   --danger-ink: #B42318; --knob: #FFFFFF; --knob-shadow: 0 1px 3px rgba(28, 26, 33, .30);
@@ -21,6 +22,7 @@
   :root:not([data-theme="light"]) { /* Anillos · oscuro */
     --bg: #131118; --surface: #1D1A23; --surface-2: #29252F; --line: #2F2B37; --ink: #F3F1F6; --ink-2: #B3ADBD; --field: #7F7889;
     --primary: #B6A2FF; --on-primary: #1B1035; --primary-soft: #2D2550; --focus: #FF9A5C;
+    --primary-150: #D4C8FF; --primary-200: #F1EDFF; --goal: #2DD4BF;
     --due: #FF7B72; --due-soft: #3D1F22; --due-150: #F0476F; --due-150-soft: #3F1826; --due-200: #F3F1F6; --due-200-soft: #3A3741;
     --soon: #F2B13B; --soon-soft: #3A2B12; --ok: #4FCB83; --ok-soft: #15301F; --nodata: #A29CAB; --nodata-soft: #2A2730;
     --danger-ink: #FF7B72; --knob: #FFFFFF; --knob-shadow: none;
@@ -32,6 +34,7 @@
 :root[data-theme="dark"] { /* Identical copy of the dark block: the person chose it, whatever the system says. */
   --bg: #131118; --surface: #1D1A23; --surface-2: #29252F; --line: #2F2B37; --ink: #F3F1F6; --ink-2: #B3ADBD; --field: #7F7889;
   --primary: #B6A2FF; --on-primary: #1B1035; --primary-soft: #2D2550; --focus: #FF9A5C;
+  --primary-150: #D4C8FF; --primary-200: #F1EDFF; --goal: #2DD4BF;
   --due: #FF7B72; --due-soft: #3D1F22; --due-150: #F0476F; --due-150-soft: #3F1826; --due-200: #F3F1F6; --due-200-soft: #3A3741;
   --soon: #F2B13B; --soon-soft: #3A2B12; --ok: #4FCB83; --ok-soft: #15301F; --nodata: #A29CAB; --nodata-soft: #2A2730;
   --danger-ink: #FF7B72; --knob: #FFFFFF; --knob-shadow: none;
@@ -293,8 +296,16 @@ html[data-os="android"] .appbar-row:not(:has(:is(a, button):not(.only-ios))) { h
 .chart .pt { fill: var(--primary); stroke: var(--surface); stroke-width: 2; opacity: 0; }
 .chart .pt.on { opacity: 1; }
 .chart .hl { stroke: var(--ink-2); stroke-width: 1; opacity: 0; }
+/* garage-051 D25: the trend, thin dots in the secondary ink (a pair checked for text on a card). Its stroke, and not only its color,
+   parts it from the data line and from the month in progress: forced colors paint them all CanvasText. Its key shows the same mark. */
+.chart .trend, .chart-key .trend { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 0 5; stroke-linecap: round; }
+.chart-key svg { width: 24px; height: 8px; margin-right: 6px; vertical-align: middle; }
+/* garage-051 D22, D25: the goal, a step of long dashes in a color of its own, only in the chart by week in km. Each line has a stroke of
+   its own, apart from the color: the data line is whole, the week in progress `3 4`, the goal `6 4` and the trend dotted. */
+.chart .goal, .chart-key .goal { fill: none; stroke: var(--goal); stroke-width: 1.5; stroke-dasharray: 6 4; }
+/* One line while it fits; a longer bubble («… · objetivo 140 km» at 320 px) wraps, as garage.js keeps it 2 px inside each side of the chart. */
 .tip { position: absolute; transform: translate(-50%, calc(-100% - 10px)); background: var(--surface); color: var(--ink); border: 1px solid var(--field); box-shadow: var(--shadow);
-  font-size: 13px; font-weight: 600; padding: 5px 9px; border-radius: var(--r-sm); white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+  font-size: 13px; font-weight: 600; padding: 5px 9px; border-radius: var(--r-sm); width: max-content; max-width: calc(100% - 4px); pointer-events: none; font-variant-numeric: tabular-nums; }
 .tip.below { transform: translate(-50%, 10px); }
 /* Below 390 px the svg gets narrower than its 320 units, and its text with it: 8,3 px at 320 px. This keeps it at 10,3 to 10,7. */
 @media (max-width: 389px) {
@@ -536,7 +547,7 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .page .field.check > input { grid-column: 1; grid-row: 1; }
 .page .field.check > .help, .page .field.check > .errorlist { grid-column: 1 / -1; }
 /* A control alone on its line: room for a finger. Only plain links: this would outweigh the 50 px of .btn and .button. */
-.page .pagination a, .page .actions > a:not([class]), .page h2 > a, .page h3 > a, .link.solo, .photo-actions .link, .timeline li > span > span > a { display: inline-flex; align-items: center; min-height: 44px; }
+.page .pagination a, .page .actions > a:not([class]), .page h2 > a, .page h3 > a, .link.solo, .photo-actions .link, .timeline li > span > span > a, .cell-link { display: inline-flex; align-items: center; min-height: 44px; }
 .page .field.check > label, .page .field label:has(> :is(input[type="checkbox"], input[type="radio"])) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .page .field label > :is(input[type="checkbox"], input[type="radio"]) { flex: none; }
 .page .field.has-error input:not([type="checkbox"]):not([type="radio"]):not(.sw), .page .field.has-error select, .page .field.has-error textarea { border-color: var(--danger-ink); }
@@ -624,6 +635,24 @@ details.zone[open] > summary { margin-bottom: 4px; }
 .stats:not(.four) > .card { padding-inline: 10px; }
 .stats:not(.four) > .card b { font-size: clamp(17px, 26cqi, 26px); }
 
+/* garage-051 «Por salida»: the label at the left, the average and the maximum at the right. A figure never parts; at 320 px a label may take two lines.
+   The link of a maximum keeps its 44 px for a finger (`.cell-link`, with the other lone links) and reaches into the padding of its cell: the row stays 44 px. */
+.per-ride :is(th, td) { vertical-align: middle; }
+.per-ride :is(th, td):not(:first-child) { text-align: right; white-space: nowrap; padding-inline: 12px 0; font-family: var(--num); font-variant-numeric: tabular-nums; }
+.per-ride .cell-link { margin-block: -8px; }
+details.more > .per-ride + .note { margin-top: var(--s3); } /* In the fold of a sheet, which is no grid, the note touched the table; in Estadísticas the card's gap parts them by as much. */
+/* garage-051 «Sensores y potencia» in the same fold: its rows of tiles as far apart as the tiles of a row, its notes as far from the tiles as the note of the table. */
+details.more > .stats + .stats { margin-top: var(--s2); }
+details.more > .stats + .note { margin-top: var(--s3); }
+details.more > .note + .note { margin-top: var(--s2); }
+
+/* garage-051 D22 «Esta semana»: the ring of the goal takes the brand's color, never a warning's, for it is no due date. Full at 100 %;
+   past 150 % and 200 % of the percent shown it deepens, by the thresholds of the maintenance rings, in two deeper tones of the brand. */
+.goal-ring { --c: var(--primary); --soft: var(--primary-soft); }
+.goal-ring.over-150 { --c: var(--primary-150); }
+.goal-ring.over-200 { --c: var(--primary-200); }
+.week-sum b { font: 600 26px/1.15 var(--num); font-variant-numeric: tabular-nums; }
+
 /* Forced colors repaint HTML, but neither an SVG's fill and stroke nor an icon's own color and focus ring: with a theme chosen against
    the system's palette, those would keep the theme's color on the wrong canvas. So, inside an SVG, the tokens become system colors.
    Not on :root: the browser paints a Canvas plate behind HTML text, and a filled button's text in --on-primary would vanish on it. */
@@ -633,6 +662,7 @@ details.zone[open] > summary { margin-bottom: 4px; }
     --due-soft: Canvas; --due-150-soft: Canvas; --due-200-soft: Canvas; --soon-soft: Canvas; --ok-soft: Canvas; --nodata-soft: Canvas;
     --ink: CanvasText; --ink-2: CanvasText; --line: CanvasText; --field: CanvasText; --primary: CanvasText; --focus: CanvasText; --danger-ink: CanvasText; --card-border: CanvasText;
     --c: CanvasText; --due: CanvasText; --due-150: CanvasText; --due-200: CanvasText; --soon: CanvasText; --ok: CanvasText; --nodata: CanvasText;
+    --primary-150: CanvasText; --primary-200: CanvasText; --goal: CanvasText;
   }
   /* A box-shadow is all that marks the chosen icon, and these colors remove it. */
   .choice.icons input:checked + label { border-width: 3px; padding: 8.5px 2.5px; }

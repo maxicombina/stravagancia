@@ -70,10 +70,12 @@ def test_observation_is_minimal_exact_and_honest():
     data = json.loads(activity_text(5, start=at(), distance="30123.4", gear="b77", extra=', "map": {"polyline": "x"}, '
                                     '"average_heartrate": 150.1'), parse_float=Decimal)
     observation = parse_activity(data)
+    # The map is never kept. The average heart rate is, since the user's decision of 3 Nov 2026 (garage-051 B11);
+    # the keys that did not come (max_heartrate…) are not in the observation (D14).
     assert observation.values == {"started_at": at(), "name": "Vuelta", "sport_type": "cycling", "distance_m": Decimal("30123.400"),
                                   "moving_time_s": Decimal("3600.000"), "timer_time_s": None, "elapsed_time_s": Decimal("4000.000"),
                                   "elevation_gain_m": Decimal("12.300"), "average_power_w": None, "max_power_w": None,
-                                  "weighted_power_w": None, "energy_kj": None}
+                                  "weighted_power_w": None, "energy_kj": None, "average_heart_rate_bpm": Decimal("150.100")}
     assert observation.gear_id == "b77" and observation.athlete_id == ATHLETE
     # A float, a negative or an over-precise number is unknown, never rounded.
     for value in (30000.5, "-1", "1.0001"):

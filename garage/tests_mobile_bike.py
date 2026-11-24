@@ -9,6 +9,8 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from test_support import contrast
+
 from .models import Bike, Item, MaintenanceRule, ServiceEvent, ServiceType
 from .presentation import STATES
 from .services.installations import create_installation
@@ -18,6 +20,8 @@ from .services.rides import create_manual_ride
 from .services.snoozes import snooze_rule
 from .test_html import accessible_text, find_all, parse, visible_text
 from .tests_mobile_home import at, days_ago, garage, on_bike  # noqa: F401 (fixture)
+from .tests_mobile_stats import example, now, pace_note, pace_of, page_of, pace_tiles, per_ride_of, ride_of, riders, table_rows  # noqa: F401 (fixtures)
+from .tests_ui_guards import stylesheet
 
 WRITES = {"INSERT", "UPDATE", "DELETE"}
 
@@ -784,3 +788,141 @@ class TestRetireInSight:
             direct = [child for child in details.children if not isinstance(child, str)]
             assert [child.tag for child in direct].count("dl") == 1
             assert not [child for child in direct if "actions" in classes(child)]
+
+
+# garage-051 B3: «Ritmo» and «Medias, máximos y sensores» on the bike's sheet (spec D1, D26, D28, §6.7) -----------------
+
+def sheet_pace(html):
+    """The «Ritmo» group of a sheet, or None: under the tiles of its card, named by a hidden h3 (the h2 are the cards')."""
+    groups = [group for group in find_all(parse(html), "div", cls="sec") if find_all(group, "h3", id="pace-title")]
+    assert len(groups) <= 1, groups
+    return groups[0] if groups else None
+
+
+def sheet(client, owner, bike):
+    client.force_login(owner)
+    return page(client, bike)[0]
+
+
+def sheet_details(html):
+    """The fold «Medias, máximos y sensores» of a sheet, or None."""
+    folds = [fold for fold in find_all(parse(html), "details", cls="more")
+             if visible_text(find_all(fold, "summary")[0]) == "Medias, máximos y sensores"]
+    assert len(folds) <= 1, folds
+    return folds[0] if folds else None
+
+
+def assert_the_note_stands_apart_from_the_table(details):
+    """In the fold, the note «Media de las salidas…» stands as far from the table «Por salida» as in Estadísticas.
+
+    There the gap of the card's grid parts them; a fold is no grid, and the note touched the table (0 px, CDP, 320 and 390 px).
+    """
+    children = [child for child in details.children if not isinstance(child, str)]
+    assert [child.tag for child in children] == ["summary", "h3", "table", "p"], children
+    table, note = children[2], children[3]
+    assert "per-ride" in table.attrs.get("class", "").split() and "note" in note.attrs.get("class", "").split()
+    assert visible_text(note) == "Media de las salidas con el dato; la máxima lleva a su salida."
+    css = stylesheet()
+    gap = contrast.declared(css, ".page .card").get("gap")
+    assert gap == "var(--s3)", "the distance of Estadísticas"
+    assert contrast.declared(css, "details.more > .per-ride + .note").get("margin-top") == gap
+
+
+class TestPaceOnTheBike:
+    def test_bike_pace_and_details_count_only_its_rides(self, riders, client, now):
+        from .models import Ride
+        owner, other = riders(), riders()
+        road, gravel = create_inventory(owner, Bike, name="Carretera"), create_inventory(owner, Bike, name="Gravel")
+        longest = example(owner, bike=road)[1]  # spec §6.1: 100 km in 3,5 h with 1.400 m
+        ride_of(owner, 4, 50, 1000, 3000, bike=gravel)  # another bike of the owner
+        ride_of(owner, 5, 200, 3600, 2000)  # a ride without a bike
+        ride_of(owner, -3, 300, 3600, 5000, bike=road)  # still to come: neither on the tiles nor here
+        Ride.objects.create(owner=owner, started_at=None, bike=road, distance_m=Decimal(400000), moving_time_s=Decimal(3600))  # no start
+        ride_of(other, 2, 1, 3600, 1000, bike=create_inventory(other, Bike, name="Ajena"))
+        html = sheet(client, owner, road)
+        assert '<b>2</b><span>salidas</span>' in html, "the tiles of today count the same two rides"
+        group = sheet_pace(html)
+        assert group is not None
+        assert [accessible_text(heading) for heading in find_all(group, "h3", cls="sr-only")] == ["Ritmo"]
+        box, tiles = pace_tiles(group)
+        assert tiles == [("28,6", "km/h media"), ("1,4 %", "de subida · 14 m/km"), ("400", "m de subida por hora")]
+        assert classes(box) == ["stats"] and all(classes(tile) == [] for tile in box.children if not isinstance(tile, str)), "no `.card` on a sheet (D26)"
+        assert pace_note(group) is None, "both rides give every figure"
+        details = sheet_details(html)
+        assert details is not None
+        assert table_rows(details) == [["", "Media", "Máxima"], ["Distancia", "50 km", "90 km"],
+                                       ["Tiempo en movimiento", "1 h 45", "3 h 00"], ["Desnivel", "↑ 700 m", "↑ 900 m"]]
+        links = find_all(details, "a")
+        assert [urlsplit(link.attrs["href"]).path for link in links] == [reverse("garage:ride-review", args=[longest.pk])] * 3
+        assert all(parse_qs(urlsplit(link.attrs["href"]).query) == {"next": [reverse("garage:bike-detail", args=[road.pk])]} for link in links), links
+
+    def test_the_coverage_counts_the_rides_of_the_tiles(self, riders, client, now):
+        """One source: the rides the tiles count are those «Ritmo» and «Por salida» count (spec B3, risks)."""
+        owner = riders()
+        bike = create_inventory(owner, Bike, name="Carretera")
+        example(owner, bike=bike)
+        ride_of(owner, 4, 20, None, bike=bike)  # without a moving time
+        html = sheet(client, owner, bike)
+        assert '<b>3</b><span>salidas</span>' in html and "1 sin tiempo en movimiento: las horas son un mínimo." in html
+        assert pace_note(sheet_pace(html)) == "Velocidad media de 2 de 3 salidas; % de subida en 2; subida por hora en 2."
+        assert table_rows(sheet_details(html))[1] == ["Distancia", "40 km", "90 km"]  # 120 km in 3 rides
+
+    def test_the_sheet_gives_the_figures_of_statistics_for_the_same_rides(self, riders, client, now):
+        owner = riders()
+        bike = create_inventory(owner, Bike, name="Carretera")
+        example(owner, bike=bike)
+        ride_of(owner, 4, 30, 3600, 100, sport="virtual_ride", bike=bike)
+        ride_of(owner, 5, 20, None, bike=bike)
+        ride_of(owner, 6, bike=bike)
+        html = sheet(client, owner, bike)
+        report = page_of(client, owner, period="all")
+        assert pace_tiles(sheet_pace(html))[1] == pace_tiles(pace_of(report))[1]
+        assert pace_note(sheet_pace(html)) == pace_note(pace_of(report)) == (
+            "Velocidad media de 2 de 4 salidas; % de subida en 2; subida por hora en 2. 1 salida de rodillo o e-bike (por su modalidad) no cuenta aquí.")
+        assert table_rows(sheet_details(html)) == table_rows(per_ride_of(report))
+
+    def test_a_virtual_only_bike_has_no_pace_and_says_why(self, riders, client, now):
+        owner = riders()
+        trainer = create_inventory(owner, Bike, name="Rodillo")
+        ride_of(owner, 2, 30, 3600, 100, sport="virtual_ride", bike=trainer)
+        ride_of(owner, 3, 40, 5400, 300, sport="virtual_ride", bike=trainer)
+        html = sheet(client, owner, trainer)
+        group = sheet_pace(html)
+        assert group is not None and not find_all(group, "div", cls="stats"), "no figure of «Ritmo»: no tile"
+        assert "km/h media" not in html and "de subida ·" not in html
+        assert pace_note(group) == "2 salidas de rodillo o e-bike (por su modalidad) no cuentan aquí."
+        details = sheet_details(html)
+        assert details is not None, "«Por salida» counts every modality (D1)"
+        assert table_rows(details)[1] == ["Distancia", "35 km", "40 km"]
+
+    def test_bike_details_are_folded(self, riders, client, now):
+        owner = riders()
+        bike, empty = create_inventory(owner, Bike, name="Carretera"), create_inventory(owner, Bike, name="Sin salidas")
+        example(owner, bike=bike)
+        details = sheet_details(sheet(client, owner, bike))
+        assert details is not None and "open" not in details.attrs, "closed: the sheet stays short"
+        assert [visible_text(heading) for heading in find_all(details, "h3", cls="sub-h")] == ["Por salida"], "the table keeps its name"
+        assert find_all(details, "table", cls="per-ride")
+        assert "Media de las salidas con el dato; la máxima lleva a su salida." in [visible_text(note) for note in find_all(details, "p", cls="note")]
+        html = sheet(client, owner, empty)
+        assert sheet_details(html) is None and sheet_pace(html) is None, "no ride: neither «Ritmo» nor the fold, no «0» nor «—»"
+        assert "Medias, máximos y sensores" not in html
+
+    def test_inside_the_fold_the_note_stands_apart_from_the_table(self, riders, client, now):
+        owner = riders()
+        bike = create_inventory(owner, Bike, name="Carretera")
+        example(owner, bike=bike)
+        details = sheet_details(sheet(client, owner, bike))
+        assert details is not None
+        assert_the_note_stands_apart_from_the_table(details)
+
+    def test_pace_and_details_follow_the_tiles_in_their_card(self, riders, client, now):
+        owner = riders()
+        bike = create_inventory(owner, Bike, name="Carretera")
+        example(owner, bike=bike)
+        html = sheet(client, owner, bike)
+        [card] = find_all(parse(html), "section", aria_labelledby="usage-title")
+        direct = [child for child in card.children if not isinstance(child, str)]
+        assert [child.tag for child in direct] == ["div", "div", "p", "div", "details"], direct
+        assert "Salidas con esta bici e inicio conocido." in visible_text(direct[2]), "the note of today names the scope"
+        assert find_all(direct[3], "h3", id="pace-title") and direct[4].tag == "details"

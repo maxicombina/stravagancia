@@ -10,7 +10,7 @@ from garage.assets import asset_url
 from garage.forms import LocalDateTimeField
 from garage.icons import ICON_LABELS, category_icon_key, item_icon_key
 from garage.presentation import (NAMES, SCOPES, SOURCE_CHOICES, STATES, WearMetric, number, power_figures as ride_power_figures, quantity,
-                                 thresholds as rule_thresholds)
+                                 sensor_figures as ride_sensor_figures, thresholds as rule_thresholds, tile_rows as rows_of_tiles)
 from garage.services.lifecycle import AVAILABLE, IN_USE, MOUNTED, RETIRED, RETIRES_TEXT
 from garage.sports import sport_label as modality_label
 from garage.timezones import DEFAULT_ZONE, user_time_zone
@@ -251,6 +251,164 @@ def metric_m(metres):
 def power_figures(ride):
     """Known power and energy of one ride as (figure, caption) pairs: only for its own screens."""
     return ride_power_figures(ride)
+
+
+@register.filter
+def sensor_figures(ride):
+    """Known max speed, pulse, cadence and temperature of one ride (garage-051 D27), never the estimates: its own screens."""
+    return ride_sensor_figures(ride)
+
+
+@register.filter
+def tile_rows(tiles):
+    """(figure, caption) tiles in rows of up to four (garage-051 D26); each row takes its classes from `stats_class`."""
+    return rows_of_tiles(tiles)
+
+
+@register.filter
+def stats_class(count):
+    """The classes of a row of tiles by how many there are (garage-051 D26): four as `four`, one as half a row (`two`), never a third.
+
+    Three and two need nothing: three share a row, and `.stats` already sets two side by side.
+    """
+    count = int(count)
+    return "stats four" if count == 4 else "stats two" if count == 1 else "stats"
+
+
+@register.filter
+def pace_cards(summary):
+    """«Ritmo» of a RideSummary as (figure, caption) tiles (garage-051 D2–D4, D30): only the figures some ride gives (D6).
+
+    A known 0 is painted (flat rides: «0 %»); an unknown figure has no tile, neither «0» nor «—».
+    """
+    if summary is None:
+        return ()
+    cards = []
+    if summary.speed.value is not None:
+        cards.append((number(summary.speed.value, decimals=1), "km/h media"))
+    if summary.max_speed.value is not None:
+        cards.append((number(summary.max_speed.value, decimals=1), "km/h máxima"))
+    if summary.climb_percent.value is not None:
+        cards.append((f"{number(summary.climb_percent.value, decimals=1)} %", f"de subida · {number(summary.climb_per_km.value)} m/km"))
+    if summary.climb_per_hour.value is not None:
+        cards.append((number(summary.climb_per_hour.value), "m de subida por hora"))
+    return tuple(cards)
+
+
+# The figures of «Ritmo» a coverage note may name, in the order of their tiles, with the word that joins each to its count.
+PACE_COVERAGE = (("speed", "velocidad media", "de"), ("max_speed", "velocidad máxima", "en"), ("climb_percent", "% de subida", "en"),
+                 ("climb_per_hour", "subida por hora", "en"))
+
+
+@register.filter
+def pace_note(summary):
+    """The note under «Ritmo» (garage-051 §6.1, D1): the figures that do not reach every ride that counts, then those left out.
+
+    «Velocidad media de 2 de 3 salidas; subida por hora en 2.» names only the partial ones, over the rides «Ritmo» counts;
+    «1 salida de rodillo o e-bike (por su modalidad) no cuenta aquí.» says how many it leaves out. "" when neither applies.
+    """
+    if summary is None:
+        return ""
+    counted = summary.rides - summary.pace_left_out
+    partial = [(name, joint, figure.rides) for field, name, joint in PACE_COVERAGE
+               if (figure := getattr(summary, field)).value is not None and figure.rides < counted]
+    sentences = []
+    if partial:
+        (name, joint, rides), rest = partial[0], partial[1:]
+        first = f"{name[0].upper()}{name[1:]} {joint} {number(rides)} de {number(counted)} salidas"
+        sentences.append(first + "".join(f"; {name} {joint} {number(rides)}" for name, joint, rides in rest) + ".")
+    left_out = summary.pace_left_out
+    if left_out:
+        sentences.append(f"{number(left_out)} salida{'' if left_out == 1 else 's'} de rodillo o e-bike (por su modalidad) "
+                         f"{'no cuenta' if left_out == 1 else 'no cuentan'} aquí.")
+    return " ".join(sentences)
+
+
+def _approx(text, estimated):
+    """A figure with Strava's estimate in it (garage-051 D10, D30): «≈» before it, and «estimada» for a screen reader.
+
+    A no-break space holds the mark to its figure: on a tile a third of a row wide, a normal space left «≈» alone on a line.
+    Not a `.nowrap` span: inside a tile's figure, `.stats span` would paint it as the caption.
+    """
+    return format_html('≈\u00a0{}<span class="sr-only"> (estimada)</span>', text) if estimated else text
+
+
+@register.filter
+def per_ride_rows(summary):
+    """«Por salida» of a RideSummary as (label, average, maximum, ride of the maximum) rows (garage-051 D5, D7, D10, D30).
+
+    Only the figures some ride has (D6): km with one decimal, the time as `duration`, the climb in whole metres after «↑», energy
+    and normalized power in whole kJ and W. An average with an estimate in it, or a maximum that is its ride's estimate, has «≈».
+    """
+    if summary is None:
+        return ()
+    shown = (("Distancia", summary.distance, lambda metres: f"{number(Decimal(metres) / Decimal(1000), decimals=1)} km"),
+             ("Tiempo en movimiento", summary.moving_time, duration),
+             ("Desnivel", summary.elevation, lambda metres: f"↑ {metric_m(metres)}"),
+             ("Energía", summary.energy, lambda kj: f"{number(kj)} kJ"),
+             ("Potencia normalizada", summary.normalized_power, lambda watts: f"{number(watts)} W"))
+    return tuple((label, _approx(text(figure.average), figure.estimated), _approx(text(figure.maximum), figure.maximum_estimated), figure.ride)
+                 for label, figure, text in shown if figure.maximum is not None)
+
+
+# «Sensores y potencia» (garage-051 §6.7 point 7, D7, D10, D33): the figures of a RideSummary in the order of their tiles, as
+# (field, decimals, caption, name in the coverage note).
+SENSOR_CARDS = (("heart_rate", 0, "ppm de pulso medio", "pulso medio"), ("max_heart_rate", 0, "ppm de pulso máximo", "pulso máximo"),
+                ("cadence", 0, "rpm de cadencia media", "cadencia"), ("temperature", 1, "°C de media", "temperatura"),
+                ("power", 0, "W de potencia media", "potencia media"), ("max_power", 0, "W de potencia máxima", "potencia máxima"),
+                ("energy_total", 0, "kJ de energía", "energía"))
+
+
+@register.filter
+def sensor_cards(summary):
+    """«Sensores y potencia» of a RideSummary as (figure, caption) tiles: only the figures some ride gives (D6), a known 0 too.
+
+    Whole ppm, rpm, W and kJ; °C with one decimal and its sign, half up, so a mean that rounds to nothing is «0», never «-0,0» (D30).
+    The average power and the energy have «≈» when a ride gave Strava's estimate (D10, D33); the maximum power is measured only.
+    """
+    if summary is None:
+        return ()
+    return tuple((_approx(number(figure.value, decimals=decimals), figure.estimated), caption)
+                 for field, decimals, caption, _ in SENSOR_CARDS if (figure := getattr(summary, field)).value is not None)
+
+
+def _rides(count):
+    return f"{number(count)} salida{'' if count == 1 else 's'}"
+
+
+@register.filter
+def sensor_notes(summary):
+    """The notes under «Sensores y potencia» (garage-051 §6.1, D10, D33), each a paragraph; none when nothing needs saying.
+
+    The coverage names, over every ride of the set, the tiles that do not reach all of them, the pulse once when both its figures
+    cover the same rides («Pulso en 40 de 80 salidas; cadencia en 12.»), and says when the energy is only a minimum. The other
+    says in how many rides the «≈» figures are Strava's estimate, naming each figure when their rides differ.
+    """
+    if summary is None:
+        return ()
+    partial = [(name, figure.rides) for field, _, _, name in SENSOR_CARDS
+               if field != "energy_total" and (figure := getattr(summary, field)).value is not None and figure.rides < summary.rides]
+    if len(partial) > 1 and partial[:2] == [("pulso medio", partial[0][1]), ("pulso máximo", partial[0][1])]:
+        partial[:2] = [("pulso", partial[0][1])]
+    coverage = []
+    if partial:
+        (name, rides), rest = partial[0], partial[1:]
+        coverage.append(f"{name[0].upper()}{name[1:]} en {number(rides)} de {number(summary.rides)} salidas"
+                        + "".join(f"; {name} en {number(rides)}" for name, rides in rest) + ".")
+    energy = summary.energy_total
+    if energy.value is not None and energy.rides < summary.rides:
+        coverage.append(f"Energía en {number(energy.rides)} de {number(summary.rides)} salidas: el total es un mínimo.")
+    notes = [" ".join(coverage)] if coverage else []
+    marked = [(name, figure) for name, figure in (("la potencia media", summary.power), ("la energía", energy)) if figure.estimated]
+    if marked:
+        if len({(figure.estimated, figure.rides) for _, figure in marked}) == 1:
+            where = f" en {number(marked[0][1].estimated)} de {_rides(marked[0][1].rides)}"
+        else:
+            (name, figure), rest = marked[0], marked[1:]
+            where = (f": {name}, en {number(figure.estimated)} de {_rides(figure.rides)}"
+                     + "".join(f"; {name}, en {number(figure.estimated)} de {number(figure.rides)}" for name, figure in rest))
+        notes.append(f"≈: estimada por Strava (sin potenciómetro){where}. No cuenta para el mantenimiento.")
+    return tuple(notes)
 
 
 # A usage reading (UsageBaseline) in Spanish (garage-047 F05): the model's choice labels are English, and changing them

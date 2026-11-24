@@ -1,0 +1,22 @@
+{% comment %}garage-051 D22, D23: «Esta semana», above the chips of the period, which it does not depend on: the week in progress in the
+  viewer's zone, with every ride of every bike (`week`, a ThisWeek). With a goal, a ring in the brand's color, never a warning's.{% endcomment %}
+<section class="panel" aria-labelledby="week-title">
+  <div class="c-head"><h2 id="week-title">Esta semana</h2><span>{{ week.span }}</span></div>
+  {% if week.goal_m is not None %}
+  <div class="gauge goal-ring{% if week.over_class %} {{ week.over_class }}{% endif %}">
+    <svg viewBox="0 0 160 160" role="img" aria-label="{{ week.done_text }} de {{ week.goal_text }} km esta semana: {{ week.percent_text }}.">
+      <circle class="trk" cx="80" cy="80" r="62" pathLength="385"/>{% if week.ratio %}<circle class="arc" cx="80" cy="80" r="62" stroke-dasharray="{{ week.ring }}" transform="rotate(-90 80 80)"/>{% endif %}
+      <text class="g-num{% if week.big_class %} {{ week.big_class }}{% endif %}" x="80" y="84">{{ week.done_text }}</text>
+      <text class="g-lbl" x="80" y="104">de {{ week.goal_text }} km</text>
+    </svg>
+    <span class="chip">{{ week.percent_text }}</span>
+  </div>
+  <p>{% if week.met %}Objetivo cumplido.{% else %}{{ week.left_text }}{% endif %}</p>
+  {% else %}
+  <p class="week-sum"><b>{{ week.done_text }}</b> km esta semana · {{ week.rides }} salida{{ week.rides|pluralize }}</p>
+  <p>Sin objetivo semanal.</p>
+  {% endif %}
+  {% if week.missing %}<p class="note">{{ week.missing }} sin distancia: los km son un mínimo.</p>{% endif %}
+  {% if week.count_text %}<p class="note">{{ week.count_text }}</p>{% endif %}
+  <p><a class="link solo" href="{% url 'garage:statistics-goal' %}">{% if week.goal_m is not None %}Cambiar objetivo{% else %}Definir objetivo semanal{% endif %}</a></p>
+</section>

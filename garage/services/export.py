@@ -14,7 +14,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from garage import models as m
-from garage.ride_values import CORE_METRICS, RIDE_FIELDS, RIDE_METRICS, SOURCE_FIELDS, decode_manual, validate_provenance
+from garage.ride_values import (CORE_METRICS, RIDE_FIELDS, RIDE_METRICS, SOURCE_FIELDS, STATISTICS_METRICS, decode_manual,
+                                validate_provenance)
 from .ownership import _lock_owner
 
 logger = logging.getLogger(__name__)
@@ -27,8 +28,9 @@ PHYSICAL = ('name', 'brand', 'model', 'serial_number', 'acquired_on', 'acquisiti
 TARGET = ('item_id', 'bike_id', 'service_type_id')
 # garage-030 phase 3, additive: elevation, power and energy go last in every CSV that gains them.
 ADDED_METRICS = tuple(field for field in RIDE_METRICS if field not in CORE_METRICS)
-RIDE_COLUMNS = (*(field for field in RIDE_FIELDS if field not in ADDED_METRICS and field != 'bike'),
-                'bike_id', 'manual_overrides', 'field_provenance', 'excluded_fields', *ADDED_METRICS)
+# garage-051, additive: sensors and Strava's estimates after them, in rides.csv and sources.csv.
+RIDE_COLUMNS = (*(field for field in RIDE_FIELDS if field not in (*ADDED_METRICS, *STATISTICS_METRICS) and field != 'bike'),
+                'bike_id', 'manual_overrides', 'field_provenance', 'excluded_fields', *ADDED_METRICS, *STATISTICS_METRICS)
 # Adding a model field cannot silently expand the portable format.
 TABLES = {
     # garage-041, additive: the chosen icon key ('' = deduced from the names), last so CSV readers by position keep working.
@@ -53,6 +55,8 @@ TABLES = {
     # garage-030, additive: Strava gear ids and the own bike each stands for. Account and events are never exported.
     'strava_gear': (m.StravaGear, ('gear_id', 'name', 'retired', 'bike_id')),
     'photos': (m.Photo, ('bike_id', 'item_id', 'service_event_id')),
+    # garage-051, additive and last: the weekly km goal with its history (NULL distance_m = no goal from that Monday).
+    'weekly_goals': (m.WeeklyGoal, ('valid_from', 'distance_m')),
 }
 REFERENCES = {'category_id': 'categories', 'bike_id': 'bikes', 'item_id': 'items', 'parent_item_id': 'items',
               'service_type_id': 'service_types', 'service_event_id': 'service_events', 'profile_id': 'profiles', 'ride_id': 'rides',
@@ -173,6 +177,10 @@ def export_snapshot(actor):
                               'elapsed_time_s': 'seconds', 'calendar_days': '24-hour days', 'ride_count': 'count',
                               'elevation_gain_m': 'metres', 'average_power_w': 'watts', 'max_power_w': 'watts',
                               'weighted_power_w': 'watts', 'energy_kj': 'kilojoules',
+                              'max_speed_mps': 'metres per second', 'average_heart_rate_bpm': 'beats per minute',
+                              'max_heart_rate_bpm': 'beats per minute', 'average_cadence_rpm': 'revolutions per minute',
+                              'average_temperature_c': 'degrees Celsius', 'estimated_average_power_w': 'watts, estimated by Strava',
+                              'estimated_energy_kj': 'kilojoules, estimated by Strava',
                               'value': 'unit of the row metric', 'amount': 'decimal in the row ISO 4217 currency',
                               'purchase_amount': 'decimal in the row ISO 4217 purchase_currency'},
                     'omitted': ['item_usage (rebuild from rides and temporal assignments)', 'import_runs (operational progress)',
@@ -216,7 +224,7 @@ def csv_zip(snapshot):
         for name, (_, fields) in TABLES.items():
             rows = snapshot['tables'][name]
             extras = {'rides': RIDE_COLUMNS,
-                      'sources': SOURCE_FIELDS,  # its phase-3 metrics are already last
+                      'sources': SOURCE_FIELDS,  # its phase-3 metrics, then garage-051's seven, are already last
                       'photos': ('width', 'height', 'size_bytes', 'sha256', 'content_path')}.get(name, ())
             columns = list(dict.fromkeys((*COMMON, *fields, *extras)))
             manifest['csv']['tables'][name] = {'rows': len(rows), 'columns': columns}

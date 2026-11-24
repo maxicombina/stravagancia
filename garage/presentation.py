@@ -400,7 +400,7 @@ def ride_speed(ride):
     """Average km/h over the moving time, or None without both figures."""
     if not ride.distance_m or not ride.moving_time_s:
         return None
-    return Decimal(ride.distance_m) / Decimal(ride.moving_time_s) * 3600 / 1000
+    return Decimal(ride.distance_m) * 3600 / (Decimal(ride.moving_time_s) * 1000)
 
 
 def power_figures(ride):
@@ -417,3 +417,29 @@ def power_figures(ride):
     if getattr(ride, "energy_kj", None) is not None:
         figures.append((number(ride.energy_kj), "kJ"))
     return tuple(figures)
+
+
+# garage-051 §6.7: the ride's measured sensors, in their order, as (field, factor to the unit shown, decimals, caption).
+SENSOR_FIGURES = (("max_speed_mps", Decimal("3.6"), 1, "km/h máxima"), ("average_heart_rate_bpm", 1, 0, "ppm de pulso medio"),
+                  ("max_heart_rate_bpm", 1, 0, "ppm de pulso máximo"), ("average_cadence_rpm", 1, 0, "rpm de cadencia"),
+                  ("average_temperature_c", 1, 1, "°C"))
+
+
+def sensor_figures(ride):
+    """((figure, caption), …) of the ride's known max speed, pulse, cadence and temperature (garage-051 D27), for its own screens.
+
+    Only what it has (a known 0 too), never Strava's estimates (D11). km/h and °C with one decimal, ppm and rpm whole,
+    half up (D30), as Estadísticas paints them (§6.1).
+    """
+    figures = []
+    for field, factor, decimals, caption in SENSOR_FIGURES:
+        value = getattr(ride, field, None)
+        if value is not None:
+            figures.append((number(Decimal(value) * factor, decimals=decimals), caption))
+    return tuple(figures)
+
+
+def tile_rows(tiles, size=4):
+    """Tiles in rows of up to four (garage-051 D26): five are a row of four and one of one."""
+    tiles = tuple(tiles)
+    return tuple(tiles[start:start + size] for start in range(0, len(tiles), size))

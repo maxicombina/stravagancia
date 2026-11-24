@@ -1,7 +1,7 @@
 {% extends "garage/base.html" %}
 {% block garage_content %}
 <h1>Exportar tu Garage</h1>
-<p class="lede">Descarga tu inventario e historial propio, con montajes, lecturas, intervenciones, reglas, perfiles y correcciones manuales. Los UUID conservan las relaciones y las fechas se expresan en UTC.</p>
+<p class="lede">Descarga tu inventario e historial propio, con montajes, lecturas, intervenciones, reglas, perfiles, correcciones manuales y objetivos semanales. Los UUID conservan las relaciones; las fechas con hora se expresan en UTC y las fechas sin hora, tal cual.</p>
 <div class="card"><ul class="menu">
   <li><a href="{% url 'garage:export-json' %}"><span class="glyph accent"><svg class="ic"><use href="#i-download"/></svg></span><span>Descargar JSON<small>Recomendado: conserva los valores exactos, decimales y correcciones nulas (versión 1)</small></span><svg class="ic go"><use href="#i-chev-right"/></svg></a></li>
   <li><a href="{% url 'garage:export-csv' %}"><span class="glyph"><svg class="ic"><use href="#i-file"/></svg></span><span>Descargar CSV (ZIP)<small>Una tabla por archivo, con manifiesto</small></span><svg class="ic go"><use href="#i-chev-right"/></svg></a></li>

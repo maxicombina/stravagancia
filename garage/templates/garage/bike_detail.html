@@ -23,6 +23,13 @@
     {% if totals.elevation is not None %}<div><b>↑ {{ totals.elevation|num }}</b><span>m de desnivel</span></div>{% endif %}
   </div>
   <p class="note">Salidas con esta bici e inicio conocido.{% if totals.no_distance %} {{ totals.no_distance }} sin distancia: los km son un mínimo.{% endif %}{% if totals.no_time %} {{ totals.no_time }} sin tiempo en movimiento: las horas son un mínimo.{% endif %}{% if totals.elevation is not None and totals.no_elevation %} {{ totals.no_elevation }} sin desnivel: el desnivel es un mínimo. {% include "garage/_elevation_hint.html" %}{% endif %}</p>
+  {% include "garage/_ride_summary.html" with part="pace" summary=summary nested=True %}
+  {% if summary|per_ride_rows or summary|sensor_cards %}<details class="more"><summary>Medias, máximos y sensores</summary>
+    {% if summary|per_ride_rows %}<h3 class="sub-h">Por salida</h3>
+    {% include "garage/_ride_summary.html" with part="per_ride" summary=summary %}{% endif %}
+    {% if summary|sensor_cards %}<h3 class="sub-h">Sensores y potencia</h3>
+    {% include "garage/_ride_summary.html" with part="sensors" summary=summary %}{% endif %}
+  </details>{% endif %}
 </section>
 
 <section class="sec card" aria-labelledby="attention-title">
@@ -37,7 +44,7 @@
 <section class="panel" aria-labelledby="chart-title">
   <div class="c-head"><h2 id="chart-title">Km por mes</h2><span>Últimos 12 meses · el actual, en curso</span></div>
   {% if chart.empty %}<p class="empty">Aún no hay salidas con esta bici en estos meses.</p>{% else %}
-  {% include "garage/_chart.html" with caption="Km por mes" %}
+  {% include "garage/_chart.html" with caption="Km por mes" buckets=monthly.buckets head="Mes" %}
   {% endif %}
 </section>
 

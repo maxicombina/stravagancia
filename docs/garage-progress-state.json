@@ -1,29 +1,53 @@
 {
- "updated_at": "2026-11-24T17:52:31+00:00",
- "focus": "garage-051 (más estadísticas, objetivo semanal y tendencia) TERMINADA el 23 nov en la rama garage-051-estadisticas (../stravagancia-garage-051, servidor 8771, base ficticia stravagancia_test_demo_051), nacida de garage-053-posponer en f4dbd01; commit y push el 24 nov (b8401e6) a petición del usuario, tras la revisión de fugas (0 hallazgos); sin fusionar. Spec .claude/specs/2026-11-22-garage-mas-estadisticas-spec.md (en esa rama): el usuario eligió la recomendada en P1, P2 y P3; §13 recoge lo que cambió al implementar, bloque a bloque, y la verificación final. Los 18 bloques (B1…B16, B18, B17, más los arreglos B1b y B6b) están cerrados: migración 0013_sensors_and_weekly_goal (sólo aditiva; la base ficticia de 8771 está en la 0013, las demás demos siguen en la 0012), ritmo, medias y máximos por salida, sensores, potencia y energía (lo estimado por Strava con «≈», nunca en el mantenimiento), semanas, tendencia, objetivo semanal con historial, panel «Esta semana», exportación, datos ficticios, la orden de sólo lectura garage_sensor_coverage y los documentos. Suite final 4502 + 728, 0 fallos. Verificación final (spec §11.5) hecha el 23 nov por la sesión principal en 8771: 396 capturas con 0 desbordes y 0 errores, gráfico semanal con teclado y colores forzados, doble clic del objetivo = una petición, objetivo cambiado y devuelto a 140 km (en la base ficticia queda la fila del lunes 23 nov), tamaños táctiles y exportación. SIGUIENTE: garage-052 (repaso con el usuario: decisiones tomadas en su ausencia y los «[052]» de la spec §13; a decidir, la cifra estimada de seis dígitos que no cabe en su tarjeta en el teléfono) y garage-023 (despliegue, el último: medir el coste de los CHECK nuevos y leer la política de Strava sobre guardar pulso y temperatura, D32). Pendiente del usuario: la descarga real de Strava con la 0013 (spec §10; receta escrita para el portátil, a adaptar si monta sus datos reales en el VPS). No verificado en local: Strava real, la 0013 con datos reales, teléfono real. El 24 nov el usuario cerró la sesión («seguimos otro día»). Ramas anteriores sin cambios: garage-050-anillos (8768), garage-047-fricciones (8769, ff093a9) y garage-053-posponer (8770, f4dbd01), con push y sin fusionar; no se tocan.",
+ "updated_at": "2026-11-28T12:24:00+00:00",
+ "focus": "28 nov, 12:24 UTC: COMMIT Y PUSH hechos a petición del usuario («haz commit y push de todo, merge aún no»): garage-054 en su rama garage-054-revision-prod (76a529b, nacida de b8401e6, sin fusionar) y los apuntes en garage. Antes del push, tres revisores Opus y un árbitro leyeron entero lo que se publicaba. Nada en marcha. Siguiente: el usuario decide garage-056 (arreglos de los ensayos, sin empezar) y hace el repaso garage-052; el despliegue (garage-023) es lo último. Lo anterior: 27 nov, 23:09 UTC: garage-055 CERRADA (ensayos antes de prod en dos tandas, 14 agentes Opus, sin cambios de código): imagen de producción a 0,1 CPU y 512 MB, WebKit y Firefox, suite en PostgreSQL 18.7, contadores con 348 secuencias aleatorias (0 divergencias), 87 rutas con entradas rotas, bordes de fechas, accesibilidad y dependencias al día. Resultados en bd show garage-055; informes fuera del repo (~/.cache/garage-vps/ensayo-despliegue, motores, pg18, chequeos). Lo más importante: los campos type=number guardan cambiado un número escrito a la española. Los arreglos que no necesitan decisión están propuestos en garage-056 (sin empezar). Nada en marcha: ni contenedores garage-*, ni pytest, ni los servidores 8776 y 8777. Siguiente: el usuario decide garage-056, pide el commit de garage-054 y hace el repaso garage-052. Lo anterior sigue igual: 27 nov, 15:15 UTC: garage-054 IMPLEMENTADA Y VERIFICADA, SIN COMMIT (rama garage-054-revision-prod, ../stravagancia-garage-054; suite final 4850 + 739, 0 fallos; informe docs/validation/garage-054.json en esa rama; verificación final independiente hecha, sus 4 correcciones comprobadas). Nada en marcha. Siguiente: que el usuario pida commit y push de la rama (sin fusionar); el repaso garage-052 con él (paquete en 127.0.0.1:8773), que incluye probar sus FIT largos reales contra el presupuesto; y el resto de la revisión con él. Anterior: 27 nov, 12:55 UTC: garage-054, los ocho bloques CERRADOS (suite 4850 + 739, 0 fallos; instantáneas post-B1 … post-B8). EN MARCHA la verificación final (flujo garage-054-verificacion-final): re-verificación adversarial del presupuesto FIT (B4, que necesitó tres rondas), revisión del cambio entero, correcciones, suite final (suite-gate final) e informe docs/validation/garage-054.json. Sin commits. Después: actualizar Beads, relevo y memoria con el resultado, y el repaso 052 con el usuario. Anterior: 27 nov, 04:40 UTC: garage-054, primera tanda CERRADA (B1, B3, B2a, B2b; suite 4615 + 728, 0 fallos; instantáneas post-B1, post-B3, post-B2a y post-B2b). EN MARCHA la segunda tanda con el mismo flujo: B4 (FIT), B5 (fotos), B7 (no-store), B6 (notas) y B8 (documentación), en serie y con la suite al cerrar cada bloque. Sin commits. Después: verificación final de 054, y el repaso 052 con el usuario. Anterior: 27 nov, 01:10 UTC: (1) el paquete del repaso garage-052 está HECHO, revisado y pulido (~/.cache/garage-vps/garage-052/repaso/, servido en 127.0.0.1:8773; grabación en 8772); falta el repaso con el usuario. (2) garage-054: spec escrita y criticada (.claude/specs/2026-11-26-garage-revision-prod-arreglos-spec.md en ../stravagancia-garage-054); EN MARCHA el flujo garage-054-bloques con B1, B3, B2a y B2b, en serie, con la suite al cerrar cada bloque (instantáneas: ~/.cache/garage-vps/garage-054/snap --list; registros de la suite en logs/). Después: B4, B5, B7, B6 y B8. Sin commits. Detalle en docs/garage-handoff.md («26–27 nov»). Anterior: 26 nov, 23:00 UTC: la revisión del conjunto antes de prod TERMINÓ (flujo garage-revision-prod, 8 agentes Opus): 20 hallazgos propuestos, 20 confirmados con una prueba que falla hoy, 0 refutados; informes y pruebas fuera del repo, en ~/.cache/garage-vps/revision-prod/ (las pruebas, además, como archivos nuevos garage/tests_zzrev_*.py en el árbol suelto ../stravagancia-garage-review). Reparto: los defectos de Garage que no necesitan decisión del usuario van en garage-054 (rama garage-054-revision-prod, árbol ../stravagancia-garage-054, nacida de b8401e6, sin commits; spec .claude/specs/2026-11-26-garage-revision-prod-arreglos-spec.md en escritura por el flujo garage-054-spec); la configuración del despliegue va en garage-023. También terminaron la lectura de la política de la API de Strava (strava-politica.md) y la receta de los datos reales en el VPS (datos-reales-vps.md), las dos en ese mismo directorio. Sigue EN MARCHA el paquete del repaso garage-052 (vídeos, antes y después, capturas, guía de decisiones) en ~/.cache/garage-vps/garage-052/. Anterior: 26 nov: EN MARCHA dos flujos de trabajo con agentes Opus, pedidos por el usuario («si tienes algo pendiente, tira … y si no, invéntate alguna tarea para revisar»). (1) garage-052, el paquete de repaso que pidió el 3 nov (vídeos por recorrido de uso con rótulos, antes y después de las fricciones de 047, capturas por pantalla y guía de decisiones): todo fuera del repo, en ~/.cache/garage-vps/garage-052/ (salida en repaso/); instancia de grabación en 127.0.0.1:8772 con la base ficticia stravagancia_test_demo_052, servidor del «antes» en 8774 y servidor estático del paquete en 8773. (2) Revisión del conjunto antes de prod sobre el árbol suelto ../stravagancia-garage-review (b8401e6): política de la API de Strava (D32), acceso, entrada y salida, y despliegue, cada hallazgo verificado con una prueba; y la receta de los datos reales en el VPS, ensayada con datos ficticios. Informes en ~/.cache/garage-vps/revision-prod/. Sólo lectura sobre el código: ningún arreglo aplicado. Estado anterior: garage-051 (más estadísticas, objetivo semanal y tendencia) TERMINADA el 23 nov en la rama garage-051-estadisticas (../stravagancia-garage-051, servidor 8771, base ficticia stravagancia_test_demo_051), nacida de garage-053-posponer en f4dbd01; commit y push el 24 nov (b8401e6) a petición del usuario, tras la revisión de fugas (0 hallazgos); sin fusionar. Spec .claude/specs/2026-11-22-garage-mas-estadisticas-spec.md (en esa rama): el usuario eligió la recomendada en P1, P2 y P3; §13 recoge lo que cambió al implementar, bloque a bloque, y la verificación final. Los 18 bloques (B1…B16, B18, B17, más los arreglos B1b y B6b) están cerrados: migración 0013_sensors_and_weekly_goal (sólo aditiva; la base ficticia de 8771 está en la 0013, las demás demos siguen en la 0012), ritmo, medias y máximos por salida, sensores, potencia y energía (lo estimado por Strava con «≈», nunca en el mantenimiento), semanas, tendencia, objetivo semanal con historial, panel «Esta semana», exportación, datos ficticios, la orden de sólo lectura garage_sensor_coverage y los documentos. Suite final 4502 + 728, 0 fallos. Verificación final (spec §11.5) hecha el 23 nov por la sesión principal en 8771: 396 capturas con 0 desbordes y 0 errores, gráfico semanal con teclado y colores forzados, doble clic del objetivo = una petición, objetivo cambiado y devuelto a 140 km (en la base ficticia queda la fila del lunes 23 nov), tamaños táctiles y exportación. SIGUIENTE: garage-052 (repaso con el usuario: decisiones tomadas en su ausencia y los «[052]» de la spec §13; a decidir, la cifra estimada de seis dígitos que no cabe en su tarjeta en el teléfono) y garage-023 (despliegue, el último: medir el coste de los CHECK nuevos y leer la política de Strava sobre guardar pulso y temperatura, D32). Pendiente del usuario: la descarga real de Strava con la 0013 (spec §10; receta escrita para el portátil, a adaptar si monta sus datos reales en el VPS). No verificado en local: Strava real, la 0013 con datos reales, teléfono real. El 24 nov el usuario cerró la sesión («seguimos otro día»). Ramas anteriores sin cambios: garage-050-anillos (8768), garage-047-fricciones (8769, ff093a9) y garage-053-posponer (8770, f4dbd01), con push y sin fusionar; no se tocan.",
  "agents": [
   {
    "name": "Claude Fable 5.2 (sesión principal)",
    "role": "orquestación, documentación, Beads y verificación",
-   "status": "sesión cerrada el 24 nov tras el commit y el push; ningún agente ni pytest en marcha",
-   "task": "garage-051"
+   "status": "sin tarea en marcha; a la espera del usuario",
+   "task": "garage-052"
   },
   {
-   "name": "Workflows Opus de los bloques de garage-051 (B1–B2 … B15–B16 y B18–B17) y agentes Opus de los arreglos B1b y B6b",
-   "role": "implementación, revisión hasta 3 rondas y cierre con la suite",
-   "status": "terminados el 22–23 nov",
-   "task": "garage-051"
+   "name": "Flujo garage-revision-antes-de-push (4 agentes Opus)",
+   "role": "revisión de fugas de los dos cambios antes de publicarlos",
+   "status": "terminado el 28 nov",
+   "task": "garage-054"
+  },
+  {
+   "name": "Flujo garage-055-chequeos-tanda-2 (hasta 8 agentes Opus)",
+   "role": "contadores, entradas, fechas, dependencias, accesibilidad y verificación de iPhone; cada hallazgo lo comprueba otro agente",
+   "status": "terminado el 27 nov 23:09 UTC",
+   "task": "garage-055"
+  },
+  {
+   "name": "Flujo garage-055-ensayos-antes-de-prod (6 agentes Opus)",
+   "role": "ensayo de la imagen de producción, WebKit y Firefox, suite en PostgreSQL 18",
+   "status": "terminado el 27 nov 19:58 UTC",
+   "task": "garage-055"
+  },
+  {
+   "name": "Flujos garage-054-bloques (dos tandas, 14 y 22 agentes Opus) y garage-054-verificacion-final (5 agentes Opus)",
+   "role": "los ocho bloques de garage-054 y su verificación final",
+   "status": "terminados el 27 nov 15:05 UTC",
+   "task": "garage-054"
+  },
+  {
+   "name": "Flujos garage-052-paquete-repaso (7 agentes Opus), garage-revision-prod (8) y garage-054-spec (3), y un agente Opus de pulido del paquete",
+   "role": "paquete del repaso; revisión del conjunto, política de Strava y receta de datos reales; spec de garage-054",
+   "status": "terminados el 26–27 nov",
+   "task": "garage-052"
   }
  ],
  "validation": {
-  "tests": 4502,
-  "passed": 4502,
+  "tests": 4850,
+  "passed": 4850,
   "failed": 0,
   "skipped": 0,
-  "subtests": 728,
-  "postgres": "17.11 · local desechable (55434, VPS)",
-  "checked_at": "2026-11-23T11:53:16+00:00",
-  "report": "log de la suite en el VPS, fuera del repo (suite-B17.log); rama garage-051-estadisticas con los 18 bloques y los arreglos B1b y B6b (commit b8401e6; desde esa suite sólo cambiaron la spec y un documento). Verificación final de la spec §11.5 hecha después, sin cambios de código."
+  "subtests": 739,
+  "postgres": "17.12 · local desechable (55434, VPS)",
+  "checked_at": "2026-11-27T15:00:00+00:00",
+  "report": "docs/validation/garage-054.json en la rama garage-054-revision-prod (76a529b; nacida de b8401e6); log de la suite en el VPS, fuera del repo (suite-final.log). Desde esa suite sólo cambiaron la spec, un documento y el propio informe."
  },
  "not_applicable": [
   "garage-013",

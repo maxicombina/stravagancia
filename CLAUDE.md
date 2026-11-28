@@ -218,8 +218,23 @@ arriba ya no valen aquí; ver docs/garage-vps-handoff.md):
   implementar y lo que queda para el repaso: spec §13 y `bd show garage-051`.
 - **20 nov:** el objetivo semanal y la tendencia entran en garage-051. El orden hasta prod
   no cambia: 047, 053, 051, repaso 052 y despliegue.
+- **26–27 nov, sin el usuario** («si tienes algo pendiente, tira; si no, invéntate alguna
+  tarea para revisar»): el paquete del repaso **garage-052** (vídeos por recorrido, antes y
+  después de las fricciones, capturas y guía de decisiones; fuera del repo, receta en el
+  handoff), una revisión del conjunto antes de prod (20 hallazgos, todos confirmados con una
+  prueba) y **garage-054**, que arregla los de Garage que no necesitan decisión: rama
+  `garage-054-revision-prod` (`../stravagancia-garage-054`), nacida de `b8401e6`, sin
+  migración, suite 4850 + 739, informe `docs/validation/garage-054.json` en esa rama.
+  Commit y push el 28 nov (`76a529b`), sin fusionar. Lo que decide el usuario está en
+  `bd show garage-052`, `bd show garage-054` y `bd show garage-023`.
+- **27 nov, garage-055 (cerrada, sin cambios de código):** ensayos antes de prod con agentes
+  Opus: imagen de producción a 0,1 CPU y 512 MB, WebKit y Firefox, suite en PostgreSQL 18.7,
+  contadores con secuencias aleatorias, entradas rotas en las 87 rutas, fechas límite,
+  accesibilidad y parches de dependencias. Informes fuera del repo; resultados en
+  `bd show garage-055`. Los arreglos que no necesitan decisión están propuestos en
+  **garage-056**, sin empezar (se apilaría sobre `76a529b`).
 
-Detalle en docs/garage-handoff.md («22–24 nov: garage-051», «21–22 nov: garage-053» y «20–21 nov»).
+Detalle en docs/garage-handoff.md («26–27 nov», «22–24 nov: garage-051», «21–22 nov: garage-053» y «20–21 nov»).
 
 **Migraciones sólo locales, no están en Neon: `0009_maintenancesnooze`,
 `0010_strava_source`, `0011_category_icon`, `0012_elevation_power`.** Docker

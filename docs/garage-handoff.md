@@ -34,6 +34,167 @@ dos commits del legado en `main` (`dd607f6`, `45a7cf6`) siguen sin integrar
 - Lo que se haga en el VPS no vuelve al portátil solo: traerlo (bundle, o push que pida el
   usuario) es decisión del usuario.
 
+## 26–27 nov: paquete del repaso 052, revisión del conjunto antes de prod y garage-054
+
+**Qué pidió el usuario (26 nov):** «si tienes algo pendiente, tira, tira, tira, y si no, invéntate alguna tarea
+para revisar o lo que sea»; después, «bien, dale, tirá. agentes opus, bien». Todo con agentes Opus; Fable
+coordina y verifica. Commit y push el 28 nov, cuando los pidió («haz commit y push de todo, merge aún no»).
+
+**Paquete del repaso (garage-052): hecho.** Es el entregable que pidió el 3 nov (vídeos de uso, capturas, antes y
+después de las fricciones). Vive fuera del repo, en `~/.cache/garage-vps/garage-052/`; su `README.md` explica
+cómo reponer la base, grabar un recorrido y regenerar el índice.
+- Salida en `repaso/`, servida en 127.0.0.1:8773 por `repaso-serve` (atiende peticiones Range, que Safari
+  necesita para los MP4). El usuario lo abre por túnel SSH.
+- 20 vídeos: diez recorridos (garaje, intervención, cambiar y retirar, salidas y Strava, importar FIT,
+  estadísticas, objetivo semanal, posponer un aviso, posponer bici o pieza, tema), cada uno en teléfono y en
+  escritorio, MP4 H.264 con rótulos en una franja fuera de la app y la marca de cada toque.
+- Antes y después de 24 de las 25 fricciones de garage-047 (F11 no se puede mostrar con el usuario demo).
+- 180 capturas por pantalla (45 pantallas, teléfono y escritorio, claro y oscuro).
+- `decisiones.md` y `decisiones.json`: 130 puntos contrastados con el código de `b8401e6` (23 decisiones del
+  usuario, 32 tomadas por él, 12 textos nuevos, 25 menores, 12 sin verificar aquí, 10 del despliegue, 16 ya
+  resueltos).
+- `hallazgos.md`: 9 fallos menores de la app vistos al grabar (textos técnicos a la vista, un plural, «la
+  página anterior» como vuelta). Son para el repaso; ninguno está arreglado.
+- Instancia de grabación: 127.0.0.1:8772 sobre la base ficticia `stravagancia_test_demo_052` (plantilla
+  `stravagancia_test_demo_052_base`; `reset-db` la repone y `app-restart` relanza el servidor).
+- Un agente que no lo grabó lo revisó entero («listo con reservas»); las reservas se pulieron el 27 nov. Fable
+  miró tres fotogramas y el índice. Sin probar en Safari real ni en un teléfono real.
+- Un reinicio del VPS apaga 8772 y 8773: `app-restart` y `repaso-serve` los vuelven a levantar.
+
+**Revisión del conjunto antes de prod: hecha.** Cada bloque se había revisado por separado; nadie había
+revisado la app entera. Árbol suelto `../stravagancia-garage-review` (`b8401e6` más pruebas nuevas
+`garage/tests_zzrev_*.py`, sin seguimiento git). Tres dimensiones (acceso, entrada y salida, despliegue), cada
+una con un revisor y un verificador independiente que tenía que refutar cada hallazgo con una prueba: 20
+propuestos, 20 confirmados, 0 refutados. Informes, medidas y pruebas en `~/.cache/garage-vps/revision-prod/`
+(`*-hallazgos.md`, `*-verificado.md`, `repro/`).
+- Dado por bueno, con evidencia: dentro de Garage no hay fugas entre usuarios (todas las vistas y los
+  formularios filtran por dueño, los ids son UUID), ni XSS, ni redirecciones abiertas, ni parámetros que den
+  500; las consultas por página no crecen con el histórico; «Importar histórico» se reanuda sin duplicar; las
+  migraciones 0009–0013 desde el estado de Neon tardan unos 2 s.
+- Lo que no necesita decisión del usuario va en **garage-054** (abajo).
+- Configuración del despliegue, para **garage-023**: los ajustes de producción que salieron de la revisión,
+  que se deciden con el usuario; y dejar escrito que la reversión es sólo de código: `migrate` hacia atrás
+  con datos pierde datos y se queda a medias.
+- Rendimiento que no falla al tamaño actual (purga, FIT de muchas sesiones, posponer en bloque, agregados de
+  Estadísticas): queda en la spec de 054, apartado «Después».
+- Sin verificar en ningún caso: nada contra Render, Neon ni Strava reales.
+
+**Política de la API de Strava (D32): leída** el 26 nov (`strava-politica.md`, con cita literal, URL y fecha de
+cada punto; acuerdo y política con fecha de entrada en vigor 1 jun 2026). Para decidir con el usuario:
+- leída al pie de la letra, la política sólo permite una caché de 7 días, y Garage guarda las salidas de Strava
+  de forma permanente; el propio texto se contradice en dos cláusulas;
+- al revocar, pide borrar «promptly» y confirmarlo por escrito; Garage purga a los 30 días de detectar el
+  rechazo y, en modo token, no atiende el aviso de desautorización;
+- atribución «Garmin [modelo]» donde se enseñen datos de Garmin (Garage no guarda el nombre del dispositivo) y
+  enlaces a la cuenta de Strava del usuario;
+- la URL base de la API cambia antes del 1 jun 2027 (afecta a `strava_client.py` y a la app antigua);
+- pasar de unos pocos atletas exige OAuth por usuario (garage-040) y la revisión de Strava.
+Recomendación de quien orquesta: preguntar a Strava por escrito antes de rediseñar nada.
+
+**Datos reales en el VPS: receta lista** (`datos-reales-vps.md`), ensayada con datos ficticios en una base de
+usar y tirar, ya borrada. No se ha cargado ningún dato real. Lo «especial» del VPS:
+- `tools/handoff/garage_local_strava.py` fija la base `stravagancia_test_demo`, que aquí es la demo de Anillos:
+  hace falta un envoltorio fuera del repo que cambie sólo la base (escrito y probado: 13 de 13 mutaciones);
+- el aislamiento sólo admite bases `stravagancia_test*`: la base real se llamaría `stravagancia_test_real`;
+- `.env` sólo está en el árbol principal, y el código de 051 en otro: se le pasa con `GARAGE_LOCAL_ENV_FILE`;
+- el volcado de ProBikeGarage está en el portátil, y la descarga de Strava la lanza el usuario.
+Tiene siete preguntas para él antes de empezar (qué volcado, base nueva o la del portátil, puerto, qué copia
+manda).
+
+**garage-054 (arreglos de la revisión): implementada y verificada el 27 nov; commit y push el 28 nov (`76a529b`), sin fusionar.** Rama `garage-054-revision-prod`, árbol
+`../stravagancia-garage-054`, nacida de `garage-051-estadisticas` en `b8401e6`. Sin migración. Ayudantes en
+`~/.cache/garage-vps/garage-054/` (`suite-gate`, `snap`). Spec:
+`.claude/specs/2026-11-26-garage-revision-prod-arreglos-spec.md` (en esa rama). Bloques: sincronización acotada
+al retirar una bici en Strava (B1) y al vincular un equipo o cambiarle la bici tras importar el histórico (B2:
+hoy unas 60 consultas por salida en una sola petición, que con 350 salidas no acaba en el plan gratuito);
+Estadísticas y reconstrucción sin cargar las columnas JSON (B3); presupuesto de campos al leer un FIT (B4);
+fotos (B5); longitud máxima de las notas (B6); `no-store` en todas las páginas privadas (B7); documentación
+(B8). Las decisiones de producto las tomó quien orquesta y van marcadas «[052]». Estado al día en
+`bd show garage-054` y en `docs/garage-progress-state.json`.
+
+Primera tanda cerrada el 27 nov (04:30 UTC), sin commit: B1, B3, B2a (el refactor) y B2b (el lote), cada uno
+con pruebas primero, mutaciones (13/13; 26/29; 29/31; 35/38, las supervivientes equivalentes), revisión
+independiente (3 hallazgos menores en total, arreglados con prueba) y la suite completa. Suite al cerrar B2b:
+**4615 + 728 subcasos, 0 fallos**. Medida fuera de la suite con 350 salidas: vincular un equipo, 47 consultas
+y unos 3 s con el 10 % de una CPU (antes, unas 60 consultas por salida). Sin verificar: el tiempo real en
+producción con la latencia de la base. Pruebas nuevas: `tests_strava_gear_cost.py`, `tests_usage_memory.py` y
+`tests_ride_batch_recalculation.py`.
+
+Segunda tanda cerrada el 27 nov (12:50 UTC), sin commit: B4, B5, B7, B6 y B8. Suite al cerrar B8:
+**4850 + 739 subcasos, 0 fallos**.
+- **B4, presupuesto de un FIT** (1.500.000 unidades; mensaje «El FIT contiene demasiados datos para
+  importarlo.»): necesitó las tres rondas de revisión, y cada una encontró una forma nueva de archivo que se
+  colaba. El recuento ya no es sólo «campos y bytes»: cuenta también el trabajo de fitdecode por mensaje,
+  definición, subcampo, componente y tupla (`garage/importers/fit.py`, `resolution_units`). Con él caben unas
+  11,9 h a 1 Hz con 25 campos y unas 20,8 h con 12 [052]. Un `TypeError` o `KeyError` del decodificador ya es
+  «FIT corrupto», no un 500. La corrección de la tercera ronda quedó sin revisar: la verificación final empieza
+  por ahí.
+- **B5, fotos:** almacenamiento y cuotas antes de procesar; menos memoria (`draft`, reducción temprana y
+  `close`); mismas dimensiones de salida. Sin tope de píxeles nuevo (P1).
+- **B7:** `@never_cache` en 30 vistas y una prueba de guarda que recorre 83 rutas (`garage/test_routes.py`,
+  `tests_private_cache.py`). El 404 de un objeto ajeno sigue saliendo sin `no-store`.
+- **B6, notas:** 5.000 caracteres en las 22 páginas con área de texto; «montar pieza» y «posponer» conservan
+  su tope de 500 y 200.
+- **B8:** documentación (`docs/garage-domain.md`, `garage-context.md`, `garage-data-sources.md`,
+  `garage-storage.md`, `TESTING.md`).
+
+**Verificación final hecha el 27 nov (15:05 UTC): garage-054 implementada y verificada, sin commit.** Suite
+final **4850 + 739 subcasos, 0 fallos** (4502 + 728 en `b8401e6`); 22 archivos cambiados y 10 nuevos; sin
+migración. Informe en `docs/validation/garage-054.json` (en esa rama) y lo que cambió al implementar, en la
+sección «Implementación y verificación final» de la spec.
+- Presupuesto del FIT, re-verificado por un agente que no lo escribió: la corrección de la tercera ronda
+  funciona; de 13 formas hostiles nuevas, ninguna aceptada cuesta más de 1,9 veces la salida de referencia; las
+  tres vistas responden con su mensaje y no escriben nada. Criterio de quien orquesta: no se añaden más
+  términos al recuento por formas que ningún dispositivo real produce.
+- Revisión del cambio entero: 5 hallazgos. El único de código era una prueba de B2 que fallaba al azar una de
+  cada 21 veces; corregida y repetida 100 veces. Lo demás, nombres y textos. La comprobación de las
+  correcciones no encontró nada.
+- **Para el repaso 052:** un FIT de ciclocomputador «rico» (más de 25 campos por registro, Connect IQ, `hrv` o
+  `gps_metadata` cada segundo) se rechaza entre unas 5,3 y 8 h a 1 Hz; uno sencillo aguanta de 12 a 22 h.
+  Medido sólo con archivos sintéticos: hay que probar los FIT largos reales del usuario. Si alguno no entra,
+  subir el presupuesto o no decodificar los registros que Garage no usa (tarea aparte).
+- Sin verificar: CPU, memoria y latencia reales de producción; un bucket real; la caché «Atrás» de cada
+  navegador.
+
+**Para retomar:** garage-054 tiene commit y push en su rama desde el 28 nov (`76a529b`), como 047, 053 y 051:
+por rama, sin fusionar («merge aún no»). Antes del push, además del escaneo automático (0; los 112 «correos»
+que cuenta el patrón son decoradores `@pytest…`), tres revisores Opus leyeron entero lo que se publicaba y un
+cuarto arbitró: se reescribieron ocho frases de los apuntes. Siguiente: que el usuario decida garage-056, y el
+repaso 052 con él (con el paquete del 8773 delante) y las decisiones de arriba. `~/.cache/garage-vps/garage-054/snap --list` guarda
+una instantánea por bloque; `final-docs` es el estado actual.
+
+### 27 nov, tarde: garage-055, ensayos antes de prod (cerrada, sin cambios de código)
+
+El usuario: «¿tienes para seguir haciendo? tira» y «hacer chequeos de todo tipo que puedas con la gente Opus, y
+ya otro día seguimos, paso a paso». Dos flujos, 14 agentes Opus; cada hallazgo lo reprodujo un agente distinto
+(el de Pillow, quien orquesta). Nada se escribió en ningún árbol git: informes, scripts y pruebas sueltas están
+en `~/.cache/garage-vps/` (`ensayo-despliegue`, `motores`, `pg18`, `chequeos`). Resultados completos:
+`bd show garage-055`.
+
+- **Imagen de producción** (Docker suelto, red sin salida, 0,1 CPU, 512 MB, PostgreSQL 18.7): arranca, migra
+  0009–0013 y sirve con DEBUG apagado; estáticos, service worker y `no-store` bien; ninguna página pasa de
+  3,6 s; 246 MiB de 512. El arranque en frío tarda 42–56 s. Se repite con `ensayo-despliegue/ensayo todo`.
+- **PostgreSQL 18.7:** la suite da 4849 + 739 y 1 fallo que es del contenedor (falla igual con 17 en
+  contenedor). Ninguna incompatibilidad. Se repite con `pg18/suite-pg18`.
+- **WebKit y Firefox** (Playwright): 73 páginas y los 10 recorridos del repaso, iguales que en Chromium.
+  Galería en `motores/barrido/index.html`. Es el motor de Safari en Linux, no Safari en un iPhone.
+- **Contadores:** 348 secuencias aleatorias, 39.522 operaciones, 0 divergencias con la reconstrucción.
+- **Entradas:** 87 rutas, 31.295 peticiones, ningún 5xx directo.
+- **Fechas:** semana 53, cambios de hora y medianoche local, bien.
+- **Accesibilidad:** axe-core pasa en todas las páginas; el teclado, bien.
+- **Dependencias:** la suite pasa con el lock actualizado (4850 + 739) en un entorno aparte.
+
+Lo más importante que salió: los campos `type=number` guardan cambiado y sin aviso un número escrito a la
+española («1.200» km queda en 1,2). Los defectos que no necesitan decisión están propuestos en **garage-056**
+(sin empezar: espera el visto bueno del usuario; se apila sobre `76a529b`). Lo que decide él, en
+`bd show garage-052`.
+
+Los montajes se pueden volver a usar: servidores propios en 8776 y 8777 (parados; `motores/*/app-restart`),
+imágenes Docker `garage-ensayo:054`, `garage-ensayo-postgres:18` y `garage-motores-playwright*` (no corren), la
+copia desechable `chequeos/arbol` con las pruebas `garage/tests_zzchk_*.py` y el envoltorio
+`chequeos/garage-test-chk`. El envoltorio original `garage-test` no pasa `PYTHONDONTWRITEBYTECODE`, así que
+deja `__pycache__` en el árbol que prueba (git los ignora).
+
 ## 22–24 nov: garage-051 (más estadísticas, objetivo semanal y tendencia) terminada en su rama, con commit y push
 
 - **Dónde.** Rama `garage-051-estadisticas` en `../stravagancia-garage-051`, nacida de

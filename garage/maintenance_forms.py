@@ -161,12 +161,36 @@ def spanish_fields(form):
                 field.error_messages[code] = message
 
 
+NOTES_MAX_LENGTH = 5000  # characters, in the forms only: the models keep TextField (garage-054 D6.1, D6.3)
+
+
+class NotesLengthValidator(MaxLengthValidator):
+    """A line break counts as one character, also when the browser sends it as \\r\\n (garage-054 D6.1)."""
+    message = FIELD_MESSAGES["max_length"]
+
+    def clean(self, x):
+        return len(x.replace("\r\n", "\n"))
+
+
+def limit_notes(form):
+    """At most NOTES_MAX_LENGTH characters in a `notes` text field that has no limit of its own (garage-054 D6.2).
+
+    A lower limit of its own (montar pieza, posponer) is kept. No `maxlength` on the page: the field is already built,
+    so widget_attrs does not run again. A browser would cut a pasted text without a word, and count line breaks otherwise.
+    """
+    field = form.fields.get("notes")
+    if isinstance(field, forms.CharField) and field.max_length is None:
+        field.max_length = NOTES_MAX_LENGTH
+        field.validators.append(NotesLengthValidator(NOTES_MAX_LENGTH))
+
+
 class SpanishWebMixin:
-    """Phone pages: Spanish built-in and model messages. The admin forms keep their own."""
+    """Phone pages: Spanish built-in and model messages, and a limit on the notes. The admin forms keep their own."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         spanish_fields(self)
+        limit_notes(self)
 
     def add_error(self, field, error):
         super().add_error(field, _spanish(error))

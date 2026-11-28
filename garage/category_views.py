@@ -2,6 +2,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from .services.categories import create_starter_categories
@@ -19,6 +20,7 @@ def starter_message(result):
     return f"{text}; {existing} ya {'existía' if existing == 1 else 'existían'}."
 
 
+@never_cache
 @login_required
 @require_POST
 def starter(request):

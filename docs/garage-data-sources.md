@@ -49,7 +49,9 @@ potencia desconocidos nunca hacen pendiente una salida.
   o que no se pueda normalizar queda desconocido y el archivo se importa igual
   (revisión de código de la fase 3: antes se ignoraban y ese archivo entraba).
   Los campos originales (inicio, deporte, distancia y tiempos) siguen
-  rechazando el archivo si se repiten o están mal formados.
+  rechazando el archivo si se repiten o están mal formados. Desde garage-054,
+  leer un FIT tiene además un presupuesto de decodificación («Límites de un
+  FIT — garage-054», abajo).
 - **Strava**: `total_elevation_gain` → `elevation_gain_m` siempre;
   `average_watts`, `max_watts`, `weighted_average_watts` (la ponderación propia
   de Strava, no la NP de Garmin) y `kilojoules` (ya en kJ) **sólo si
@@ -274,6 +276,58 @@ aditiva: siete columnas `Decimal(20,3)` nulas (desconocido) en `Ride` y
   el listado real del usuario (pulso, cadencia, temperatura; clave ausente o
   nula sin sensor).
 
+## Límites de un FIT — garage-054 (27 nov 2026)
+
+Spec `.claude/specs/2026-11-26-garage-revision-prod-arreglos-spec.md` (B4; el
+presupuesto es la decisión [052] D4.2, que el dueño revisa en garage-052). Los
+topes de antes siguen (15 MiB, 500.000 mensajes y 100 sesiones), pero no
+acotaban el trabajo: fitdecode decodifica todos los campos de todos los
+mensajes, también los `record` que Garage descarta, y un archivo dentro de los
+topes costaba unos 35 s de CPU en la máquina de desarrollo. Ahora `parse_fit`
+suma, mientras decodifica, **unidades de decodificación** y corta en cuanto
+pasan de 1.500.000 (`MAX_DECODE_UNITS`, `garage/importers/fit.py`):
+
+- Cada mensaje de datos: sus campos decodificados, una unidad por cada 8 bytes
+  del mensaje, 2 por ser un mensaje y el trabajo de fitdecode que no pesan ni
+  sus campos ni sus bytes, calculado con su definición (`resolution_units`):
+  resolver subcampos (recorre los campos del mensaje por cada campo de
+  referencia), recorrer un array con componentes y escalar uno a uno los
+  valores del array de un campo conocido, nativo o de desarrollador.
+- Cada definición: sus campos, también los de desarrollador, y 3.
+
+Con más de 1.500.000 unidades, `fit_resource_limit` y «El FIT contiene
+demasiados datos para importarlo.» en la previsualización, la ejecución y la
+reanudación, sin escribir nada; con exactamente 1.500.000, se acepta. Un archivo
+rechazado cuesta como mucho el presupuesto más un mensaje: en las formas medidas,
+hasta unos 2,5 µs por unidad (definiciones de muchos campos con muchos
+componentes, como `hr.event_timestamp_12`), unos 3,7 s de CPU en la máquina de
+desarrollo, menos de 2 veces la salida de 9 h de las pruebas. Con la CPU de
+producción serían unos 37 s, dentro de los 60 s del servidor (estimado con una
+cuota del 10 % de CPU, no medido en producción).
+
+Lo que cabe, con las salidas sintéticas de las pruebas (un registro por segundo,
+una vuelta cada 5 minutos y 3 sesiones): unas 11,9 h con 25 campos por registro
+y unas 20,8 h con 12. La de 9 h con 25 campos suma 1.135.919 unidades (el 76 %);
+las de 24 h, con 25 campos (3.028.979) y con 12 (1.732.966), se rechazan.
+
+Esas salidas sólo llevan registros y vueltas; los demás mensajes también
+cuentan. En archivos sintéticos con la forma de un ciclocomputador (un registro
+por segundo, una vuelta cada 5 minutos y una sesión) caben: unas 12,5 h con 25
+campos por registro (otros campos que los de las pruebas, algo más baratos); unas 10,9 h si además llevan el pulso variable (`hrv`,
+5 valores) cada segundo; unas 8,4 h con `gps_metadata` cada segundo; unas 8 h
+con 31 campos, 3 campos de Connect IQ y `hrv` cada segundo; unas 6,6 h con 25
+campos, 6 de Connect IQ, `hrv` y `gps_metadata` cada segundo, y unas 5,3 h si
+son 35 campos y además hay un cambio de marcha cada 15 s. No se ha comprobado
+qué mensajes escribe el Edge 840 ni con qué frecuencia. Para salidas más largas
+queda Strava. Los FIT reales más largos del dueño todavía no se han pasado por
+el presupuesto.
+
+Un `TypeError` o un `KeyError` de fitdecode (un campo que acumula, como
+`record.cycles`, declarado como cadena; un `field_description` con un tipo base
+que no existe) ya no es un 500: es `fit_decode_error`, «El FIT está corrupto o
+no se puede decodificar íntegramente.». Sólo se capturan alrededor de la lectura
+de cada mensaje de la biblioteca, así que no esconden errores de Garage.
+
 ## Decisión aplicable a las siguientes entregas
 
 Garage usará **archivos de actividades propios del usuario, preferentemente FIT originales de su Edge 840, y entrada manual** como fuente del histórico y de los contadores duraderos. El recorrido elegido es Edge/Garmin Connect → archivo aportado por el usuario → Garage; que la misma salida se envíe también a Strava no cambia esta procedencia.
@@ -324,7 +378,7 @@ Esta tabla define comportamiento del producto; las celdas de archivos/manuales s
 | GPS, salud y seriales de sensores | No necesarios para Garage inicial; de salud, desde garage-051, sólo el pulso medio y máximo de cada salida (fila siguiente) | No persistir (salvo ese pulso) | No exportar ni usar comercialmente estos campos en esta fase; ese pulso sí se exporta, con su unidad (fila siguiente) |
 | Sensores de la salida (garage-051): velocidad máxima, pulso medio y máximo, cadencia y temperatura medias | Strava (si llega su clave; topes de plausibilidad ⇒ desconocido) o corrección manual; FIT no los lee; nada de series, zonas ni calorías | Igual que salida; no pasan a `ItemUsage` ni al mantenimiento | Precedencia y procedencia por campo como las demás medidas; exportados con su unidad |
 | Potencia y energía estimadas por Strava (garage-051) | Sólo Strava sin potenciómetro (`device_watts` no verdadero), en columnas propias; nunca a mano | Igual que salida; nulas con potenciómetro | Sólo estadísticas (con «≈») y exportación (`watts, estimated by Strava`); nunca mantenimiento ni la ficha de la salida |
-| `gear_id` de Strava | Admitido (garage-030): observación de la fuente Strava; la bici de Garage se elige a mano en `StravaGear` | Mientras exista la fuente o el vínculo; «Quitar lo sincronizado» lo borra | Procedencia `strava` por campo; una corrección manual prevalece; retirar recalcula salidas y uso |
+| `gear_id` de Strava | Admitido (garage-030): observación de la fuente Strava; la bici de Garage se elige a mano en `StravaGear` | Mientras exista la fuente o el vínculo; «Quitar lo sincronizado» lo borra | Procedencia `strava` por campo; una corrección manual prevalece; retirar la fuente, o vincular, desvincular o cambiar la bici del gear, recalcula salidas y uso; que Strava marque la bici como retirada no recalcula nada (garage-054) |
 | Actividades Strava (API, token del propietario) | Admitidas (garage-030): sólo ciclismo; inicio, nombre, deporte, distancia, movimiento, transcurrido, desnivel y, sólo con potenciómetro (`device_watts`), potencia media, máxima, ponderada y kJ; sin él, la potencia media y los kJ estimados, aparte (garage-051); velocidad máxima, pulso medio y máximo, cadencia y temperatura (garage-051); nada de GPS ni mapa, y de salud sólo ese pulso | Fuente `strava` por actividad; borrado en Strava confirmado por API (aviso del webhook o ausencia en la semana) ⇒ se borra la fuente; 30 días de token rechazado ⇒ purga como «Quitar lo sincronizado» | Retirable entera («Quitar lo sincronizado»); FIT prevalece en lo que mide; sin reutilizar `Activity` del legado |
 | Respuestas brutas y avisos del webhook | Sólo pistas (`StravaEvent`, sin títulos; también las sintéticas de ausencia, `origin: absence`) | Purga a los 30 días | Nunca exportados ni en el admin |
 | Actividades Strava del legado (`Activity`) | Legado, sin reetiquetar como Garmin o manual | Sin modificación por esta tarea | Garage no las lee (opción C descartada); sólo se cerró el despacho del webhook por atleta |

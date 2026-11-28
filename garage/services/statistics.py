@@ -191,7 +191,10 @@ def statistics(actor, *, started_from=None, started_to=None, bike=None, category
         usages, baselines, events, installations = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
         # One item requested: only its own rows are ever read below, so load only those.
         only = {"item": filters["item"]} if filters["item"] else {}
-        for row in ItemUsage.objects.filter(owner=owner, started_at__lt=end, **only):
+        # Only the fields read below, never the JSON of each row (garage-054 B3): ride_id for the requested
+        # item's rides, bike_id for the bike filter, the split by bike and the mounts on a bike.
+        for row in ItemUsage.objects.filter(owner=owner, started_at__lt=end, **only).only(
+                "item_id", "ride_id", "bike_id", "started_at", "distance_m", "moving_time_s", "elevation_gain_m"):
             usages[row.item_id].append(row)
         for row in UsageBaseline.objects.filter(owner=owner, cut_at__lte=end, **only):
             baselines[row.item_id].append(row)

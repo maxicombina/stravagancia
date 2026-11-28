@@ -49,7 +49,7 @@ from garage.ride_values import (ESTIMATED_METRICS, POWER_METRICS, RIDE_FIELDS, R
                                 exact_ride_value, plausible, plausible_statistic)
 from garage.sports import CYCLING_KEYS, strava_sport
 from .ownership import InventoryNotFound, _lock_owner, get_inventory, require_actor
-from .rides import _error, _mutate, _recalculate, _validate, _validate_trusted
+from .rides import _error, _mutate, _recalculate, _recalculate_rides, _validate, _validate_trusted
 
 PARSER_VERSION = "strava-api-v3"
 MATCH_WINDOW = timedelta(seconds=90)
@@ -306,15 +306,10 @@ def _gear_rides(owner, gear_id):
                .values_list("ride_id", flat=True))
 
 
-def _recalculate_ids(owner, ride_ids, touched):
-    for ride in Ride.objects.filter(owner_id=owner.pk, pk__in=ride_ids).order_by("pk"):
-        _recalculate(owner, ride, rebuild=False)
-        touched.add(ride.pk)
-
-
-def refresh_gear(owner, bikes, touched):
+def refresh_gear(owner, bikes):
     """Locked: names and Strava's retired flag from GET /athlete `bikes`. A retired
-    gear keeps its link (old rides used that bike); its rides are recalculated."""
+    gear keeps its link (old rides used that bike); `retired` reflects Strava and
+    decides no field of the ride, so no ride is recalculated (garage-054 B1)."""
     if not isinstance(bikes, list):
         return
     for entry in bikes[:200]:
@@ -322,20 +317,15 @@ def refresh_gear(owner, bikes, touched):
             continue
         name = entry.get("name") if isinstance(entry.get("name"), str) else ""
         retired = entry.get("retired") if isinstance(entry.get("retired"), bool) else None
-        before = StravaGear.objects.filter(owner_id=owner.pk, gear_id=entry["id"]).values_list("retired", flat=True).first()
         ensure_gear(owner, entry["id"], name=name.strip(), retired=retired)
-        if before is not None and retired is not None and before != retired:
-            _recalculate_ids(owner, _gear_rides(owner, entry["id"]), touched)
 
 
 def rebuild_rides_locked(owner, ride_ids):
-    """One usage reconstruction for the rides a batch touched (owner lock held)."""
-    from .usage import _mark_initialized_locked, _rebuild_locked
-    rides = list(Ride.objects.filter(owner_id=owner.pk, pk__in=set(ride_ids)).select_for_update().order_by("pk"))
-    if not rides:
-        return ()
-    plans = _rebuild_locked(owner, rides)
-    if Ride.objects.filter(owner_id=owner.pk).count() == len(rides):
+    """One usage reconstruction for the rides a batch touched (owner lock held),
+    chunk by chunk (garage-054 B3): one plan per ride."""
+    from .usage import _mark_initialized_locked, _rebuild_ids_locked
+    plans = _rebuild_ids_locked(owner, set(ride_ids))
+    if plans and Ride.objects.filter(owner_id=owner.pk).count() == len(plans):
         _mark_initialized_locked(owner)
     return plans
 
@@ -488,7 +478,8 @@ def store_activity(owner, account, data, *, touched, import_run=None, require_at
 
 
 def link_gear(actor, gear_pk, bike):
-    """Link a Strava gear to an own bike (or None) and recalculate the rides that used it."""
+    """Link a Strava gear to an own bike (or None) and recalculate the rides that used it, as one batch
+    (garage-054 B2): its cost does not grow by a query per ride."""
     def operation(owner):
         gear = get_inventory(owner, StravaGear, gear_pk)
         destination = None
@@ -503,7 +494,7 @@ def link_gear(actor, gear_pk, bike):
         _validate(gear)
         gear.save(update_fields=["bike", "updated_at"])
         touched = set()
-        _recalculate_ids(owner, _gear_rides(owner, gear.gear_id), touched)
+        _recalculate_rides(owner, _gear_rides(owner, gear.gear_id), touched)
         rebuild_rides_locked(owner, touched)
         return gear
     return _mutate(actor, operation)
@@ -531,7 +522,7 @@ def separate_source(actor, source_id):
         source.possible_duplicate = False
         _move(source, ride)
         touched = set()
-        _recalculate_ids(owner, {old.pk, ride.pk}, touched)
+        _recalculate_rides(owner, {old.pk, ride.pk}, touched)
         rebuild_rides_locked(owner, touched)
         return Ride.objects.get(pk=ride.pk)
     return _mutate(actor, operation)

@@ -65,11 +65,18 @@ un cuello de botella. No hay una migración a otro lenguaje pendiente.
 
 Se decidió comprimir y **reescalar sólo si el lado mayor supera 2000 píxeles**,
 conservando proporción, sin recortar ni ampliar imágenes pequeñas. Ejemplos:
-4000×3000 → 2000×1500; 1200×800 se conserva. Orientación EXIF antes de reescalar;
-eliminar metadatos, guardar WebP (calidad 85 como punto inicial).
+4000×3000 → 2000×1500; 1200×800 se conserva. El lado mayor se mide con la
+orientación EXIF aplicada; eliminar metadatos, guardar WebP (calidad 85 como
+punto inicial).
 
 Se soportan JPEG, PNG y WebP estáticos. HEIC no se prometió. Hay límites de 15 MiB
 de entrada, 25 megapíxeles decodificados y protección de memoria/formatos.
+Desde garage-054, sin almacenamiento la subida se rechaza antes de leer la imagen
+(«El almacenamiento de fotos no está disponible.»), y procesar cuesta menos
+memoria: una JPEG grande se decodifica ya reducida, y una foto RGB, RGBA, L, LA o
+CMYK sin color transparente se reduce antes de girarla y convertirla, con las
+mismas dimensiones de salida que antes. La paleta y el color transparente siguen
+el orden de antes, que conserva el alfa suave (detalle en docs/garage-storage.md).
 La transformación está completa; las fotos privadas están integradas localmente,
 pero su persistencia en un bucket real todavía no se ha comprobado.
 
@@ -216,7 +223,12 @@ Preview no escribe; ejecución usa manifest inmutable y checkpoint por sesión,
 reanudable incluso sin token de preview. No conservar FIT bruto, GPS ni
 seriales de sensores; de salud, sólo el pulso medio y máximo de cada salida
 (garage-051; hoy llega de Strava o a mano, el FIT no lo lee), nunca series,
-zonas ni calorías. Parser: 15 MiB, 500 000 frames, 100 sesiones; sólo ciclismo propio.
+zonas ni calorías. Parser: 15 MiB, 500 000 frames, 100 sesiones y, desde
+garage-054, 1 500 000 unidades de decodificación (decisión [052]: en las salidas
+sintéticas de las pruebas, con sólo registros a 1 Hz y vueltas, caben unas 11,9 h
+con 25 campos por registro o unas 20,8 h con 12; con más mensajes, menos, como
+unas 8 h con 31 campos por registro, 3 de Connect IQ y `hrv` cada segundo; detalle en
+docs/garage-data-sources.md, «Límites de un FIT — garage-054»); sólo ciclismo propio.
 HTTP ejecuta lotes acotados (20 sesiones) para no exigir worker pagado.
 
 ItemUsage es único ride+item, snapshot de inicio/bici/métricas y razones.

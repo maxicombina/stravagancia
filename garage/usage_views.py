@@ -10,6 +10,7 @@ from django.db.models import Prefetch, Q
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .models import ActivitySource, Bike, Item, Ride, UsageOverride, UsageProfile
@@ -25,6 +26,7 @@ def items_by_name():
     return Prefetch('items', queryset=by_name(Item.objects.all()))
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET'])
 def profile_list(request):
@@ -34,6 +36,7 @@ def profile_list(request):
                                                          'back_url': reverse('garage:more'), 'back_label': 'Más'})
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET'])
 def profile_detail(request, pk):
@@ -43,6 +46,7 @@ def profile_detail(request, pk):
                                                         'back_url': reverse('garage:usage-profile-list'), 'back_label': 'Perfiles de uso'})
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def profile_edit(request, pk=None, correction=False):
@@ -82,6 +86,7 @@ def ride_list_url(filters):
     return f'{url}?{urlencode(filters)}' if filters else url
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET'])
 def ride_list(request):
@@ -122,6 +127,7 @@ def ride_list(request):
                    'without_bike_url': ride_list_url(ride_filters(q, pending, None))})
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def ride_detail(request, pk):
@@ -149,6 +155,7 @@ def ride_detail(request, pk):
                    'origin': origin_label({source.source_kind for source in active}) if active else ('Manual' if ride.manual_overrides else 'Sin fuentes activas')})
 
 
+@never_cache
 @login_required
 @require_POST
 def override_delete(request, pk):

@@ -8,7 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .forms import ExactUsageDecimalField, LocalDateTimeField
-from .maintenance_forms import DecimalInput, SpanishWebMixin, spanish_fields
+from .maintenance_forms import NOTES_MAX_LENGTH, DecimalInput, NotesLengthValidator, SpanishWebMixin, limit_notes, spanish_fields
 from .models import Bike, Ride
 from .ordering import by_name
 from .ride_values import MANUAL_FIELDS, RIDE_METRICS, SENSOR_METRICS, SIGNED_METRICS
@@ -138,6 +138,7 @@ def ride_fields(form, owner):
 
 class ManualRideForm(SpanishWebMixin, forms.Form):
     time_zone = forms.CharField(initial='UTC', label='Zona IANA', help_text=ZONE_HELP)
+    notes_checked_in_clean = False
 
     def __init__(self, *args, user, **kwargs):
         self.actor = require_actor(user)
@@ -145,6 +146,8 @@ class ManualRideForm(SpanishWebMixin, forms.Form):
         ride_fields(self, self.actor)
         self.fields['started_at'].required = True
         spanish_fields(self)  # the ride fields did not exist when the mixin ran
+        if not self.notes_checked_in_clean:
+            limit_notes(self)  # neither did `notes` (garage-054 D6.2)
 
     def clean_time_zone(self):
         return clean_zone(self.cleaned_data['time_zone'])
@@ -171,6 +174,9 @@ class ManualRideForm(SpanishWebMixin, forms.Form):
 
 class RideCorrectionForm(ManualRideForm):
     confirm_history = forms.BooleanField(required=False, label='Confirmo las correcciones sobre esta salida histórica y su material resuelto.')
+    # Only notes corrected by hand are saved, so only they are checked: a long saved note sent back with «Mantener»
+    # must not block correcting the distance (garage-054 D6.5).
+    notes_checked_in_clean = True
 
     def __init__(self, *args, user, ride, **kwargs):
         super().__init__(*args, user=user, **kwargs)
@@ -199,6 +205,11 @@ class RideCorrectionForm(ManualRideForm):
         # A start typed wrong already says why; it was not left empty (garage-047 B2b-R1-01).
         if cleaned.get('started_at_mode') == 'set' and cleaned.get('started_at') is None and 'started_at' not in self.errors:
             self.add_error('started_at', 'No puedes convertir el inicio en desconocido; confirma una fecha o vuelve a su fuente.')
+        if cleaned.get('notes_mode') == 'set' and cleaned.get('notes'):
+            try:
+                NotesLengthValidator(NOTES_MAX_LENGTH)(cleaned['notes'])
+            except ValidationError as error:
+                self.add_error('notes', error)
         return cleaned
 
     def save(self):

@@ -632,6 +632,10 @@ class RideValues(models.Model):
 
     def clean(self):
         super().clean()
+        self.clean_values()
+
+    def clean_values(self):
+        """The checks without a query (garage-054 D2.3): an aware instant and exact decimals, normalized in place."""
         from .ride_values import DECIMAL_FIELDS, exact_ride_value
         errors = {}
         if self.started_at is not None and (not isinstance(self.started_at, datetime) or timezone.is_naive(self.started_at)):
@@ -663,6 +667,13 @@ class Ride(RideValues, OwnedResource):
 
     def clean(self):
         super().clean()
+        self.clean_ride()
+
+    def clean_ride(self, *, bike_ids=None, sources=None):
+        """The ride's own checks, after RideValues'. Without a query: the JSON of the manual corrections and of the
+        provenance, and a manual bike equal to bike_id. Membership: the bike is the owner's and every source of the
+        provenance is an active source of this ride. Given the owner's bike ids and the ride's sources, already
+        loaded (garage-054 D2.3), membership makes no query; without them it queries as before."""
         from .ride_values import decode_manual, validate_provenance
         errors = {}
         for field, validate in (("manual_overrides", decode_manual), ("field_provenance", validate_provenance)):
@@ -670,18 +681,13 @@ class Ride(RideValues, OwnedResource):
                 validate(getattr(self, field))
             except ValidationError as error:
                 errors[field] = error
-        if self.bike_id and not Bike.objects.filter(pk=self.bike_id, owner_id=self.owner_id).exists():
+        if self.bike_id and not self._owns_bike(bike_ids):
             errors["bike"] = ValidationError("Choose one of your own bikes.", code="invalid_reference")
         if "field_provenance" not in errors:
-            # One query for every referenced source (garage-030 review: was one query per field).
             referenced = {(str(uuid.UUID(entry["source_id"])), entry["kind"]) for entry in self.field_provenance.values()
                           if entry["kind"] in SOURCE_KINDS}
-            if referenced:
-                active = {(str(pk), kind) for pk, kind in ActivitySource.objects.filter(
-                    pk__in={source_id for source_id, _ in referenced}, owner_id=self.owner_id, ride_id=self.pk,
-                    withdrawn_at__isnull=True).values_list("pk", "source_kind")}
-                if not referenced <= active:
-                    errors["field_provenance"] = ValidationError("Provenance must reference an active source of this ride.", code="invalid_reference")
+            if referenced and not referenced <= self._active_sources(referenced, sources):
+                errors["field_provenance"] = ValidationError("Provenance must reference an active source of this ride.", code="invalid_reference")
         # Manual JSON cannot preserve a bike after its protected FK is removed.
         try:
             manual_bike = decode_manual(self.manual_overrides).get("bike")
@@ -691,6 +697,21 @@ class Ride(RideValues, OwnedResource):
             pass
         if errors:
             raise ValidationError(errors)
+
+    def _owns_bike(self, bike_ids):
+        if bike_ids is None:
+            return Bike.objects.filter(pk=self.bike_id, owner_id=self.owner_id).exists()
+        return self.bike_id in bike_ids
+
+    def _active_sources(self, referenced, sources):
+        """(pk, kind) of this ride's active sources: from those given, or one query for every referenced source
+        (garage-030 review: was one query per field)."""
+        if sources is None:
+            return {(str(pk), kind) for pk, kind in ActivitySource.objects.filter(
+                pk__in={source_id for source_id, _ in referenced}, owner_id=self.owner_id, ride_id=self.pk,
+                withdrawn_at__isnull=True).values_list("pk", "source_kind")}
+        return {(str(source.pk), source.source_kind) for source in sources
+                if source.owner_id == self.owner_id and source.ride_id == self.pk and source.withdrawn_at is None}
 
 
 class JsonArrayLength(models.Func):

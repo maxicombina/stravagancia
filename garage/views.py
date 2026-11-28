@@ -78,6 +78,7 @@ def index(request):
     return render(request, 'garage/index.html', {'home': home_snapshot(request.user), 'title': 'Garaje', 'tab': 'garage'})
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET'])
 def inventory_list(request, kind):
@@ -116,6 +117,7 @@ def inventory_list(request, kind):
         'back_url': reverse('garage:more' if kind == 'category' else 'garage:index'), 'back_label': 'Más' if kind == 'category' else 'Garaje'})
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET'])
 def inventory_detail(request, kind, pk):
@@ -307,6 +309,7 @@ def bike_dashboard(request, bike):
             'user_tz': zone, 'back_url': reverse('garage:index'), 'back_label': 'Garaje'}
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def inventory_edit(request, kind, pk=None, used=False):
@@ -358,6 +361,7 @@ def retire_explanation(obj, preview, zone):
     return ' '.join(sentences)
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def retire(request, kind, pk):
@@ -396,6 +400,7 @@ def retire(request, kind, pk):
                      retire_explanation(obj, preview, zone), back_label=obj.name)
 
 
+@never_cache
 @login_required
 @require_POST
 def reactivate(request, kind, pk):
@@ -409,6 +414,7 @@ def reactivate(request, kind, pk):
     return redirect(detail_url(kind, obj))
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def installation_edit(request, item_pk=None, pk=None):
@@ -429,6 +435,7 @@ def installation_edit(request, item_pk=None, pk=None):
         back_label=item.name)
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def installation_action(request, pk, action):
@@ -495,6 +502,7 @@ def installation_action(request, pk, action):
                      'El período anterior se conserva. El cambio debe respetar los destinos, posiciones y fechas del historial.', back_label=item.name)
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def baseline_edit(request, item_pk=None, pk=None):

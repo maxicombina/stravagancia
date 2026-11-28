@@ -1257,3 +1257,119 @@ usuario (pulso, cadencia, temperatura; clave ausente o nula sin sensor; qué
 llega en salidas manuales, de rodillo o de e-bike), la política de Strava sobre
 guardar pulso y temperatura (D32), cómo lo hace ProBikeGarage en lo que «no se
 sabe» (spec §2.1) y el aspecto en un teléfono real.
+
+## garage-054: arreglos de la revisión antes de producción — 26–27 nov 2026
+
+Spec `.claude/specs/2026-11-26-garage-revision-prod-arreglos-spec.md` (bloques
+B1–B8; decisiones [052] en su §0.1). Contrato en `docs/garage-domain.md` (§2,
+páginas sin caché; §3, notas; §12, reconstrucción por trozos; §16,
+«Precedencia»), `docs/garage-data-sources.md` («Límites de un FIT —
+garage-054»), `docs/garage-context.md` y `docs/garage-storage.md` («Diseño
+implementado»). Sin migración: `makemigrations --check --dry-run` debe decir
+«No changes detected». Todas las pruebas usan datos sintéticos; ninguna llama a
+Strava ni lee archivos del usuario. Resultados de la suite completa y de las
+medidas: `docs/validation/garage-054.json`.
+
+**Pruebas nuevas:**
+
+- `garage/tests_strava_gear_cost.py` (B1 y B2): cambiar en Strava el «retirada»
+  o el nombre de un gear cuesta como mucho 12 consultas más que sincronizar sin
+  cambios y no toca ninguna salida ni su uso; un corte después del gear lo deja
+  guardado; vincular, cambiar y desvincular un gear con 40 salidas, como mucho
+  60 consultas, y con 120, como mucho 4 más.
+- `garage/tests_ride_batch_recalculation.py` (B2): la prueba de referencia, con
+  los valores escritos a mano; el lote deja lo mismo que el camino salida a
+  salida, por operación y con trozos de 2 y de 200 salidas; la validación del
+  lote acepta y rechaza lo mismo sin consultas; corte y reintento, dos vínculos
+  a la vez (`transaction=True`, con hilos) e idempotencia.
+- `garage/tests_usage_memory.py` (B3): Estadísticas sin los JSON de `ItemUsage`
+  y con las mismas consultas con 5 y con 30 salidas por pieza; el pico de
+  `tracemalloc` (memoria de Python, no el RSS) de Estadísticas y de una
+  reconstrucción completa con 1.000 salidas, por debajo de 30 MiB; la
+  reconstrucción por trozos da lo mismo que en un solo trozo, cada trozo lee
+  sólo lo suyo, un corte en el segundo trozo no escribe nada y dos a la vez se
+  ordenan por el bloqueo del propietario.
+- `garage/tests_fit_work_budget.py` (B4): FIT sintéticos con CRC válido,
+  construidos una vez por módulo. La salida de 9 h con 25 campos pasa con el
+  presupuesto al 80 %; las de 24 h y los archivos hostiles se rechazan, estos
+  con una CPU (`time.process_time`) de como mucho 2 veces la de decodificar esa
+  salida de 9 h, medida una vez por módulo, así que la comparación no depende
+  de la máquina; la frontera exacta, contada a mano; y un `TypeError` o un
+  `KeyError` de fitdecode es un FIT corrupto en las tres vistas.
+- `garage/tests_photo_cost.py` (B5): sin almacenamiento, o con las cuotas mal
+  configuradas, la subida se rechaza antes de decodificar; el pico de memoria
+  de una foto por formato; las dimensiones y la orientación de antes
+  (orientaciones 1–8 y `_fitted_size` frente a Pillow) y el alfa suave con
+  color transparente. Las de la subida usan `django_db(transaction=True)`,
+  porque `upload_photo` se niega a ejecutarse dentro de una transacción.
+- `garage/tests_notes_limit.py` (B6): en las 22 rutas con notas, 5.000
+  caracteres se guardan (también con saltos `\r\n` y con 5.000 emojis) y 5.001
+  no; la corrección de una salida que mantiene una nota larga; la nota ya
+  guardada que hay que acortar; los límites propios de montar pieza y posponer;
+  y que toda página con un control `notes` es una de esas 22 o de las 4 con
+  límite propio, y que las 22 no llevan `maxlength` (montar pieza y posponer
+  conservan el suyo, 500 y 200).
+- `garage/tests_private_cache.py` (B7): recorre como dueño todas las rutas de
+  `garage/urls.py` (al menos 60; sólo queda fuera `strava-sync-all`, que sin
+  token responde 404) y exige `no-store`; los archivos públicos de la app
+  conservan su caché.
+- `garage/test_routes.py` no es una prueba (pytest sólo recoge `tests.py` y
+  `tests_*.py`): crea un objeto real de cada tipo para cada ruta con pk y da el
+  recorrido que usan B6 y B7. Una ruta nueva sin objeto en su mapa hace fallar
+  el recorrido con su nombre.
+- Cambia a propósito una existente: en `garage/tests_strava_sources.py`,
+  `test_gear_link_unlink_and_retire_rebuild_usage` pasa a
+  `test_gear_link_unlink_and_retire_on_strava`, que exige que retirar en Strava
+  no cambie la salida ni su uso.
+
+Se ejecutan como el resto, nunca dos a la vez. `tools/handoff/garage_test_pg.py`
+lleva rutas fijas de macOS (el repositorio y el PostgreSQL de Homebrew): su
+`run -m pytest … -p no:cacheprovider` sólo sirve allí, y allí se saltan las
+siete pruebas de memoria de fotos (abajo). En Linux se usa el mismo entorno sin
+el helper: desde la raíz del repositorio, con el PostgreSQL desechable en
+55434, `env -i` con las variables `TEST_DB_*` de su `ENV` delante del Python
+del entorno de pruebas (el helper toma `GARAGE_TEST_PYTHON` o, sin ella,
+`.venv/bin/python`). El helper añade unas variables de producción sintéticas
+(`DATABASE_URL`, `DB_HOST`, `PGHOSTADDR` y `STRAVA_CLIENT_SECRET`) para
+comprobar que el arranque las descarta; las pruebas no las necesitan.
+
+```bash
+env -i PATH="$PATH" HOME="$HOME" LC_ALL=C \
+  TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=55434 TEST_DB_NAME=stravagancia_test_018 \
+  TEST_DB_USER=stravagancia_test TEST_DB_PASSWORD=stravagancia_test \
+  "${GARAGE_TEST_PYTHON:-.venv/bin/python}" -m pytest -q -p no:cacheprovider <archivos>
+```
+
+**Lentas** (medido el 27 nov en la máquina de desarrollo):
+
+- `tests_fit_work_budget.py`: unos 65 s de CPU (31 pruebas y 11 subcasos); la
+  más lenta, unos 6 s. Cada archivo hostil se decodifica hasta el corte.
+- `tests_photo_cost.py`: siete subprocesos (`sys.executable -I`), uno por foto
+  del presupuesto de memoria; cada uno decodifica una imagen sintética de hasta
+  25 MP y tiene un presupuesto de 100 a 360 MB de pico. Leen `VmHWM` de `/proc`,
+  así que fuera de Linux se saltan. Con `tests_usage_memory.py`, unos 37 s.
+- `tests_ride_batch_recalculation.py`, `tests_strava_gear_cost.py`,
+  `tests_notes_limit.py` y `tests_private_cache.py`, juntas, unos 72 s.
+
+**Medidas con la CPU de producción emulada.** Son para el informe, no pruebas
+de la suite; sus scripts no están en el repositorio y se lanzaron con un
+envoltorio equivalente a la orden de Linux de arriba, también fuera de él.
+Sólo en Linux con systemd: una cuota del 10 % de CPU delante de esa orden.
+
+```bash
+systemd-run --user --scope -p CPUQuota=10% \
+  env -i PATH="$PATH" HOME="$HOME" LC_ALL=C \
+  TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=55434 TEST_DB_NAME=stravagancia_test_018 \
+  TEST_DB_USER=stravagancia_test TEST_DB_PASSWORD=stravagancia_test \
+  "${GARAGE_TEST_PYTHON:-.venv/bin/python}" -m pytest -q -p no:cacheprovider -s <medida>
+```
+
+La cuota abarca la orden y sus procesos hijos, no el PostgreSQL: la medida no
+incluye la latencia de la base. Con ella, 0,51 s de CPU tardan unos 5,1 s: es el
+factor 10 con el que la spec pasa la CPU medida aquí a la de producción.
+
+**Sin verificar en local:** la CPU y la memoria reales de producción (las cifras
+con 0,1 CPU son una emulación sin latencia), los FIT reales más largos del dueño
+frente al presupuesto, un bucket real (garage-010) y lo que hace cada navegador
+con la caché de «Atrás» ante `no-store` (el cliente de pruebas sólo ve la
+cabecera).

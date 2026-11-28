@@ -99,6 +99,7 @@ def _not_owner(request):
     return False
 
 
+@never_cache
 @login_required
 @require_POST
 def strava_sync(request):
@@ -160,6 +161,7 @@ def _to_unfinished(request, run):
     return redirect("garage:history-run", pk=run.pk)
 
 
+@never_cache
 @login_required
 @require_POST
 def strava_import(request):
@@ -194,6 +196,7 @@ def strava_import(request):
     return _page(request, import_form=form, status=400)
 
 
+@never_cache
 @login_required
 @require_POST
 def gear_link(request, pk):
@@ -213,6 +216,7 @@ def gear_link(request, pk):
     return redirect("garage:strava")
 
 
+@never_cache
 @login_required
 @require_POST
 def strava_remove(request):
@@ -226,6 +230,7 @@ def strava_remove(request):
     return redirect("garage:strava")
 
 
+@never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
 def source_separate(request, pk):
@@ -263,6 +268,7 @@ def merge_warnings(effects):
     return lines
 
 
+@never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
 def source_merge(request, pk):
@@ -289,6 +295,7 @@ def source_merge(request, pk):
         status=400 if request.method == "POST" else 200)
 
 
+@never_cache
 @login_required
 @require_POST
 def source_keep(request, pk):

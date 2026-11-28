@@ -4,13 +4,15 @@ JPEG/PNG/WebP only, static images; output always metadata-free WebP quality 85.
 Callers own authorization and persistence (garage-010). Stream input is consumed
 from its current position, never closed, and filenames/MIME hints are ignored.
 """
+from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
+import math
 import uuid
 import warnings
 
 from django.core.exceptions import ValidationError
-from PIL import Image, ImageOps, UnidentifiedImageError, features
+from PIL import ExifTags, Image, ImageOps, UnidentifiedImageError, features
 
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
@@ -18,6 +20,10 @@ MAX_DECODED_PIXELS = 25_000_000
 MAX_LONG_EDGE = 2000
 WEBP_QUALITY = 85
 SUPPORTED_FORMATS = ("JPEG", "PNG", "WEBP")
+# Modes that can shrink before orienting and converting without changing the result:
+# palettes resize with NEAREST and a transparent colour would blend into its neighbours.
+EARLY_REDUCTION_MODES = ("RGB", "RGBA", "L", "LA", "CMYK")
+TRANSPOSED_ORIENTATIONS = (5, 6, 7, 8)
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,53 @@ def _unsupported_signature(data):
             or (len(data) >= 12 and data[4:8] == b"ftyp"))
 
 
+def _fitted_size(width, height):
+    """The size Image.thumbnail gives within MAX_LONG_EDGE (Pillow's preserve_aspect_ratio)."""
+    def round_aspect(number, key):
+        return max(min(math.floor(number), math.ceil(number), key=key), 1)
+
+    x = y = MAX_LONG_EDGE
+    if x >= width and y >= height:
+        return width, height
+    aspect = width / height
+    if x / y >= aspect:
+        x = round_aspect(y * aspect, key=lambda n: abs(aspect - n / y))
+    else:
+        y = round_aspect(x / aspect, key=lambda n: 0 if n == 0 else abs(aspect - x / n))
+    return x, y
+
+
+@contextmanager
+def _reduced_early(image, size, orientation, drafted):
+    """Yield the decoded image shrunk to its final size, or unchanged when it must not shrink yet.
+
+    The final size is computed on the oriented original size, so it matches a thumbnail taken
+    after orienting, and swapped back for the unrotated pixels. The draft box maps a JPEG
+    decoded at 1/2, 1/4 or 1/8 onto the original. Like Image.thumbnail, which replaces the
+    pixels in place, the full-size pixels are released as soon as the reduced copy exists.
+    """
+    if image.mode not in EARLY_REDUCTION_MODES or "transparency" in image.info:
+        yield image
+        return
+    width, height = size
+    turned = orientation in TRANSPOSED_ORIENTATIONS
+    if turned:
+        width, height = height, width
+    fitted = _fitted_size(width, height)
+    if fitted == (width, height):
+        yield image
+        return
+    if turned:
+        fitted = fitted[::-1]
+    box = drafted[1] if drafted else None
+    reduced = image.resize(fitted, Image.Resampling.LANCZOS, box=box, reducing_gap=2.0)
+    image.close()  # Image.__exit__ frees nothing: release the full-size pixels now.
+    try:
+        yield reduced
+    finally:
+        reduced.close()
+
+
 def process_photo(source):
     """Validate a bounded upload, orient, fit within 2000 px, encode WebP.
 
@@ -96,8 +149,16 @@ def process_photo(source):
                 probe.verify()
             with Image.open(BytesIO(data), formats=SUPPORTED_FORMATS) as image:
                 _validate_size(image)
+                size = image.size
+                # JPEG only: decode at 1/2, 1/4 or 1/8 without going under MAX_LONG_EDGE.
+                drafted = image.draft(None, (MAX_LONG_EDGE, MAX_LONG_EDGE))
                 image.load()
-                with ImageOps.exif_transpose(image) as oriented:
+                # Read after load(), like exif_transpose: a PNG may carry it after its pixels, and
+                # getexif() caches whatever it finds on its first call.
+                orientation = image.getexif().get(ExifTags.Base.Orientation, 1)
+                # Shrinking first means no full-size copy is made to orient or convert.
+                with _reduced_early(image, size, orientation, drafted) as reduced, \
+                        ImageOps.exif_transpose(reduced) as oriented:
                     mode = "RGBA" if oriented.has_transparency_data else "RGB"
                     # A fresh pixel-only image avoids forwarding EXIF, GPS, ICC,
                     # XMP, comments or other source metadata to the encoder.

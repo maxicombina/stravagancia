@@ -18,6 +18,8 @@ Eliminar físicamente usuario se hará mediante un servicio futuro de borrado qu
 
 Instantes en UTC con zona horaria. La interfaz interpreta fecha/hora en la zona IANA elegida por el usuario; una fecha sin hora significa medianoche local. Hasta tener preferencias persistentes, el formulario pide zona con valor inicial UTC explícito, nunca deduce Madrid del servidor. Horas locales inexistentes o ambiguas por DST requieren corrección/desambiguación, sin conversión silenciosa. El inicio de la salida determina todo su material; no hay prorrateo a mitad de salida.
 
+Páginas privadas sin caché (garage-054 B7): toda respuesta que devuelve una vista privada de Garage a una petición con sesión, también una redirección, un 405 o un formulario con errores, lleva `Cache-Control: no-store` (`@never_cache` en cada vista), para que «Atrás» en un navegador compartido no enseñe la página de otra persona. Un error que la vista lanza en vez de devolver, como el 404 de un objeto ajeno o que no existe, no pasa por `@never_cache` y sale como antes, sin `no-store`; no lleva datos de la página. Los archivos públicos de la app instalable (manifest, service worker y página sin conexión) conservan su caché, y `garage/tests_private_cache.py` recorre todas las rutas.
+
 ## 3. Inventario concreto (garage-004/005)
 
 Campos comunes anteriores omitidos en la tabla. `blank` para texto vacío, `NULL` para ausencia de fecha, número o relación. Longitudes indicadas son límites iniciales; no interpretar nombre como identidad única.
@@ -27,6 +29,8 @@ Campos comunes anteriores omitidos en la tabla. `blank` para texto vacío, `NULL
 | `Category` | `name varchar(100)`, `notes text=''`, `is_archived bool=False`, `icon varchar(32)=''` (garage-041, migración 0011) | Nombre recortado no vacío; único por propietario sin distinguir mayúsculas (`owner, Lower(name)`). Renombrar no cambia montajes. Categorías propias, sin fila global compartida. `icon`: CHECK `icon = '' OR icon ~ '^[a-z_]+$'` (sólo la forma, la lista puede crecer sin migración); `Category.clean()` exige una clave de `garage/icons.py` (`ICON_CHOICES`). `''` significa «según el nombre»: no se guarda ninguna sugerencia, se deduce cada vez. Precedencia del icono de un objeto (`item_icon_key`): icono de su categoría si es una clave vigente; si no, el que sugiere el nombre del objeto, después el de la categoría y, por último, «pieza». Deducción: sin acentos ni mayúsculas, palabras clave completas (con plural: «Cadenas», «Pedales»; nunca «cambio» dentro de «Recambios»); gana la escrita antes (el núcleo: «Llave de cadena» es herramienta) y, a igual posición, la más larga («Horquilla de suspensión»). Una clave que ya no esté en la lista se trata como `''`. |
 | `Bike` | `name varchar(150)`, `brand/model varchar(150)=''`, `serial_number varchar(150)=''`, `acquired_on date NULL`, `acquisition_anchor_at timestamptz NULL`, `retired_at timestamptz NULL`, `notes text=''`, `purchase_amount decimal(12,2) NULL`, `purchase_currency char(3) NULL` | Nombre no vacío; precio >=0; precio y moneda ambos presentes o ausentes. No imponer unicidad de nombre o número de serie. |
 | `Item` | Igual que Bike, más `category FK Category PROTECT` | Un registro es una unidad física, incluido un conjunto (rueda, zapatilla). Sustitución física crea otro UUID. Categoría del mismo owner. |
+
+Notas (`notes text=''` aquí y en los demás modelos que las tienen; garage-054 B6): la base no las limita, los formularios web sí. En las 22 páginas cuyas notas son un cuadro de texto (`NOTES_ROUTES` en `garage/tests_notes_limit.py`) admiten como máximo 5.000 caracteres (`NOTES_MAX_LENGTH`, `garage/maintenance_forms.py`), contados tras quitar los espacios de los extremos y con cada salto de línea como uno aunque llegue como `\r\n`. Con uno más, la página vuelve con «Como máximo 5000 caracteres.», el texto entero y nada guardado; esas 22 no llevan `maxlength`. Montar pieza (500) y posponer (200) conservan su límite propio, menor, como antes: la nota es un campo de una línea con su `maxlength` en la página, y la cuenta es la de Django, en la que un `\r\n` cuenta como dos (un navegador no envía saltos de línea desde un campo de una línea). En la corrección de una salida sólo se comprueba la nota cuando su acción es «Corregir manualmente». Una nota ya guardada de más de 5.000 caracteres hay que acortarla para guardar ese objeto desde su formulario.
 
 Estado activo/retirado se deriva de `retired_at`, sin segundo booleano contradictorio. Retirar un item o bici cierra sus montajes abiertos en el mismo instante y transacción; retirar un destino item cierra además sus hijos directos, que quedan desmontados. Rechazar retiros que dejen montajes posteriores a `retired_at`; una corrección retroactiva debe corregirlos en la misma operación. También al crear/editar Installation, exigir `started_at < retired_at` y `ended_at <= retired_at` para item y destino si están retirados; no admitir período abierto sobre un retiro conocido. Retiro exactamente en el inicio generaría intervalo vacío y se rechaza: corregir/eliminar explícitamente el registro erróneo antes, sin truncar silenciosamente historia. No bloquear consultas o uso histórico anterior al retiro. Reactivar cierra el retiro guardando su intervalo de inactividad y limpia el retiro actual, sin reabrir montajes; el período inactivo sigue excluido al consultar el pasado (detalle en sección 11). La fecha de adquisición no restringe el historial: se puede documentar uso anterior y corregir compra después.
 
@@ -252,6 +256,25 @@ excepciones del propietario. Agrupa las escrituras de hechos calculados para
 evitar consultas repetidas por objeto y salida; conserva las restricciones SQL,
 la validación de valores y el bloqueo transaccional. La prueba de coste usa un
 histórico sintético representativo, además de las pruebas de corrección.
+
+Desde garage-054 (B3), la reconstrucción va por trozos de 200 salidas
+(`RIDE_CHUNK`, `garage/services/usage.py`): prepara esa vista una sola vez y,
+por cada trozo, bloquea sus salidas (`FOR UPDATE`, en orden de pk), lee sus
+`ItemUsage` y sus fuentes, planifica y escribe. Los trozos no se confirman por
+separado: todo sigue en la transacción del llamador y bajo el bloqueo del
+propietario, con el mismo resultado que en un solo bloque. Lo que pesa queda
+acotado por el trozo: sus salidas y sus `ItemUsage`, con los JSON de cada una
+(`resolution` y `field_provenance`), que la reconstrucción sigue leyendo porque
+los compara para saber si la fila cambia. La memoria aún crece un poco con el
+histórico: el plan de cada salida, que es lo que devuelve (con los ids de sus
+piezas), y los ids con los que elige las salidas (en `rebuild_usage`, el de
+cada salida y el de la salida de cada `ItemUsage` guardada). Medido con
+`tracemalloc` (memoria de Python, no el RSS) en un `rebuild_usage` sin cambios,
+con 6 piezas por salida: un pico de 17,5 a 17,8 MiB con 300 salidas y de unos
+20,3 MiB con 1.400, entre 2 y 3 KB más por salida (antes de garage-054, 88 MiB
+con 1.000). Estadísticas lee de cada `ItemUsage` sólo la pieza, la salida, la
+bici, el inicio, la distancia, el tiempo en movimiento y el desnivel, nunca sus
+JSON.
 
 `UsageMaterializationState` guarda por propietario si se completó la
 inicialización. La migración no copia el histórico legado ni ejecuta servicios
@@ -606,8 +629,16 @@ reciente; fuente Strava activa más reciente; desconocido. Única excepción: un
 `sport_type` específico de Strava sustituye al `cycling` genérico del FIT. La
 bici, sin corrección manual, sale del `gear_id` de la fuente Strava activa a
 través de `StravaGear.bike` (procedencia `strava` con esa fuente). Vincular,
-desvincular o cambiar el «retirada» de una bici de Strava recalcula sus salidas
-y reconstruye su uso; retirada en Strava no desvincula.
+desvincular o cambiar la bici de un gear de Strava recalcula sus salidas (las
+que tienen una fuente Strava activa de ese gear) y reconstruye su uso una sola
+vez. Desde garage-054 (B2) lo hace por lotes: lee una vez los vínculos y las
+bicis del propietario y, por cada trozo de 200 salidas (`RIDE_CHUNK`), lee las
+salidas y sus fuentes activas y las escribe en bloque, con la misma resolución
+y las mismas reglas de validación que una salida suelta; el número de consultas
+ya no crece con cada salida. «Separar fuente» usa el mismo lote. El «retirada»
+de Strava (`StravaGear.retired`) sólo refleja Strava: no decide ningún campo de
+la salida ni de su uso, y la sincronización que lo cambia guarda el gear sin
+recalcular ninguna salida (garage-054 B1). Retirada en Strava no desvincula.
 
 **Perfiles por familia.** Un perfil con `cycling` cubre todas las claves de
 ciclismo; uno con clave específica, sólo esa; vacío, todas. Se aplica al

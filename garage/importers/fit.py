@@ -13,11 +13,13 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, localcontext
 from hashlib import sha256
 from io import BytesIO
+from math import ceil
 import struct
 from uuid import UUID
 
 import fitdecode
 from django.core.exceptions import ValidationError
+from fitdecode import profile as fit_profile
 
 from garage.ride_values import plausible
 from garage.validators import exact_usage_value
@@ -25,6 +27,35 @@ from garage.validators import exact_usage_value
 MAX_FILE_BYTES = 15 * 1024 * 1024
 MAX_FRAMES = 500_000
 MAX_SESSIONS = 100
+# Decoding work, not only bytes (garage-054 B4): each data message counts its decoded fields plus one unit per
+# 8 bytes of the message, its definition's resolution work (`resolution_units`) and DATA_MESSAGE_UNITS; each
+# definition counts its field definitions and DEFINITION_UNITS. 1.5 M units cost at most about 3.7 s of CPU on the
+# development machine, some ten times that on the production CPU, inside the server's 60 s timeout.
+MAX_DECODE_UNITS = 1_500_000
+# Measured here: a reference-field scan costs about 22 ns, an array element walked by a component 40-80 ns, and a value
+# of a known field's tuple about 0.2 us. With these counts each shape measured costs 0.6-2.0 us per unit (the widest
+# record 1.8-1.9), rows of field_description, whose fields fitdecode looks up by name, 2.3 (review B4, round 3), and
+# definitions of 255 fields of many components (hr.event_timestamp_12, raw_bbi.data), each field definition of which
+# fitdecode walks component by component, 2.3-2.5 (final verification).
+SCANS_PER_UNIT = 64
+ELEMENTS_PER_UNIT = 16
+# What a message costs whatever its fields (review B4, round 2): about 2.9 us for a data message and 5 us for a
+# definition with none, which counted 0 units and were bounded only by MAX_FRAMES. And each reference field costs about
+# 130 ns before it scans any field definition, as much as 6 scans.
+DATA_MESSAGE_UNITS = 2
+DEFINITION_UNITS = 3
+SCANS_PER_REFERENCE = 6
+# What the bytes of a message do not weigh (review B4, round 3): fitdecode scales the tuple of a known field with one
+# call per value, and each tuple costs more than its values; and a component that a tuple is too short for raises an
+# error that fitdecode skips, which no field counts. Uncounted, arrays of a known field cost up to 3.6 us per unit, and
+# rows of one-byte raw_bbi.data 5.5 us. So one unit per 8 such values, 2 values more per tuple, and each component of a
+# tuple counts as walking at least 2 elements.
+VALUES_PER_UNIT = 8
+VALUES_PER_TUPLE = 2
+ELEMENTS_PER_SKIPPED_COMPONENT = 2
+# FIT base types (fitdecode maps an unknown one to byte): a byte field is always a tuple, a string never is.
+BYTE_BASE_TYPE = 0x0D
+STRING_BASE_TYPE = 0x07
 # -m2: session elevation, power and work (garage-030 phase 3). Re-importing a file
 # imported by an older parser refreshes its source with the new observations.
 PARSER_VERSION = 'fitdecode-0.11.0-m2'
@@ -193,6 +224,9 @@ def decoded_frames(reader):
 
     fitdecode 0.11.0 asserts that each record fits inside the declared body;
     malformed internal records with a recomputed CRC can reach that assertion.
+    It raises TypeError when a field it accumulates (record.cycles, for one) is
+    declared as a string (garage-054 D4.4), and KeyError when a field_description
+    declares a fit_base_type_id that is no FIT base type (garage-054 B4, round 2).
     Keep this boundary away from our field normalization and service code.
     """
     iterator = iter(reader)
@@ -202,10 +236,76 @@ def decoded_frames(reader):
         except StopIteration:
             return
         except (fitdecode.FitError, EOFError, struct.error, UnicodeError,
-                ValueError, OverflowError, AssertionError):
+                ValueError, OverflowError, AssertionError, TypeError, KeyError):
             # Library messages may contain private record fields; do not expose them.
             fail('fit_decode_error', 'El FIT está corrupto o no se puede decodificar íntegramente.')
         yield frame
+
+
+def _reference_fields(field):
+    return sum(len(subfield.ref_fields) for subfield in field.subfields or ()) if field is not None else 0
+
+
+def _resolution_work(mesg_type):
+    """{field number: (reference fields, components)} of a profile message, for the fields that have any.
+
+    For a field, fitdecode 0.11.0 resolves its subfields, and those of the field each of its components fills; and it
+    renders each component. Both counts are the most over the field and its subfields, whichever one is resolved.
+    """
+    work = {}
+    for number, field in mesg_type.fields.items():
+        variants = (field, *(field.subfields or ()))
+        references = _reference_fields(field) + max(
+            sum(_reference_fields(mesg_type.fields.get(component.def_num)) for component in variant.components or ())
+            for variant in variants)
+        components = max(len(variant.components or ()) for variant in variants)
+        if references or components:
+            work[number] = (references, components)
+    return work
+
+
+RESOLUTION_WORK = {number: _resolution_work(mesg_type) for number, mesg_type in fit_profile.MESSAGE_TYPES.items()}
+
+
+def _tuple_values(field_def):
+    """How many values fitdecode 0.11.0 hands over as a tuple for this field definition; 0 for a single value.
+
+    A byte field is a tuple of its bytes whatever its size (None when they are all invalid), a string is one str
+    whatever its size, and any other field is a tuple when it holds more than one value.
+    """
+    count = field_def.size // field_def.base_type.size
+    if field_def.base_type.identifier == BYTE_BASE_TYPE:
+        return count
+    return count if count > 1 and field_def.base_type.identifier != STRING_BASE_TYPE else 0
+
+
+def resolution_units(definition):
+    """Units that each data message of this definition adds for fitdecode's work beyond its fields and bytes.
+
+    To resolve a subfield, fitdecode scans every native field definition of the message once per reference field, and
+    each component of a tuple walks the whole tuple, or raises an error that fitdecode skips when the tuple is too short
+    for it (a 1-byte raw_bbi.data skips 44 of its 45 components). A definition may repeat a field number, so the scans
+    grow with the square of its fields: 255 copies of event.data cost about 34 ms per message, 287 units by fields and
+    bytes alone. Each reference field also costs SCANS_PER_REFERENCE scans before it scans any. And fitdecode scales
+    the tuple of a known field, native or of a developer, with one call per value. A part of a unit counts as one: no
+    message does this work for free.
+    """
+    work = RESOLUTION_WORK.get(definition.global_mesg_num, {})
+    scans = elements = values = 0
+    for field_def in definition.field_defs:
+        references, components = work.get(field_def.def_num, (0, 0))
+        scans += references * (len(definition.field_defs) + SCANS_PER_REFERENCE)
+        count = _tuple_values(field_def)
+        if count:
+            elements += components * max(count, ELEMENTS_PER_SKIPPED_COMPONENT)
+            if field_def.field is not None:
+                values += count + VALUES_PER_TUPLE
+    for field_def in definition.dev_field_defs or ():
+        # A developer field always has its field here: an undescribed one is a decoder error with RAISE.
+        count = _tuple_values(field_def)
+        if count:
+            values += count + VALUES_PER_TUPLE
+    return ceil(scans / SCANS_PER_UNIT) + ceil(elements / ELEMENTS_PER_UNIT) + ceil(values / VALUES_PER_UNIT)
 
 
 def parse_fit(source):
@@ -216,7 +316,9 @@ def parse_fit(source):
     payload_size = struct.unpack_from('<I', data, 4)[0]
     if len(data) != header_size + payload_size + 2:
         fail('fit_invalid_size', 'El FIT está incompleto o contiene datos adicionales.')
-    sessions, activity = [], False
+    sessions, activity, units = [], False, 0
+    # Each data message is decoded with the latest definition of its local message number, as fitdecode does.
+    resolution = {}
     with fitdecode.FitReader(BytesIO(data), processor=None,
             check_crc=fitdecode.CrcCheck.RAISE, error_handling=fitdecode.ErrorHandling.RAISE,
             keep_raw_chunks=True) as reader:
@@ -229,6 +331,18 @@ def parse_fit(source):
                 chunk = frame.chunk
                 if chunk.offset < header_size or chunk.offset + len(chunk.bytes) > header_size + payload_size:
                     fail('fit_decode_error', 'Un mensaje FIT atraviesa el final del cuerpo declarado.')
+                # An array costs per byte, not per field, and fitdecode hands an invalid byte array over as None
+                # and a string as str: count the bytes of the message, which cannot hide. A definition costs per
+                # field definition, so a file of definitions only is bounded too. Every message costs something even
+                # with no fields, so a file of empty messages is bounded by the budget too, not only by MAX_FRAMES.
+                if isinstance(frame, fitdecode.FitDataMessage):
+                    units += (len(frame.fields) + len(chunk.bytes) // 8 + resolution[frame.local_mesg_num]
+                              + DATA_MESSAGE_UNITS)
+                else:
+                    units += len(frame.field_defs) + len(frame.dev_field_defs or ()) + DEFINITION_UNITS
+                    resolution[frame.local_mesg_num] = resolution_units(frame)
+                if units > MAX_DECODE_UNITS:
+                    fail('fit_resource_limit', 'El FIT contiene demasiados datos para importarlo.')
             if not isinstance(frame, fitdecode.FitDataMessage):
                 continue
             if frame.global_mesg_num == 0:

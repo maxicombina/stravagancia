@@ -1,0 +1,362 @@
+{
+ "task": "garage-054",
+ "title": "Arreglos de la revisión del conjunto antes de producción (26 nov 2026): retirar una bici en Strava no recalcula nada (B1); vincular, desvincular o cambiar la bici de un gear recalcula por lotes (B2a/B2b); Estadísticas y la reconstrucción sin los JSON de cada ItemUsage (B3); presupuesto de decodificación de un FIT (B4); fotos: almacenamiento antes de procesar y menos memoria (B5); notas de como máximo 5.000 caracteres (B6); no-store en todas las páginas privadas (B7); documentación (B8)",
+ "status": "implemented_reviewed_fixed",
+ "updated_at": "2026-11-27T15:05:34+00:00",
+ "updated_by": "Sesión principal orquestando; implementación con pruebas primero, mutaciones, revisión adversarial por bloque (hasta 3 rondas en B4), verificación final independiente (B4 y el cambio entero), correcciones, comprobación de las correcciones y cierre por agentes Opus 5.5",
+ "spec": ".claude/specs/2026-11-26-garage-revision-prod-arreglos-spec.md (bloques B1–B8 de su §0; decisiones [052] de §0.1; P1 (a), P2 (a) y P3 (a) —D4.2: 1.500.000 unidades— confirmadas por quien orquesta el 27 nov). Rama garage-054-revision-prod, nacida de garage-051-estadisticas en b8401e6; sin commits: el cambio es el diff de trabajo frente a b8401e6 más los archivos sin seguimiento",
+ "migration": "ninguna: makemigrations --check --dry-run «No changes detected» al cerrar cada bloque y en este cierre; models.py cambia sin esquema (B2a). La 0013 sigue siendo la última",
+ "files": [
+  "garage/services/strava_sources.py (B1: refresh_gear guarda «retirada» y el nombre sin recalcular salidas; B2b: vincular, desvincular y cambiar la bici de un gear, y separate_source, recalculan con el lote _recalculate_rides; B3: la reconstrucción tras Strava, por trozos)",
+  "garage/services/strava_sync.py (B1: ensure_account y _sync_owner ya no llevan un conjunto touched ni reconstruyen por un cambio de «retirada»)",
+  "garage/services/rides.py (B2a: _resolve_ride puro, _gear_links y _gear_bike_from, _validate_loaded; B2b: _recalculate_rides, lote por trozos de RIDE_CHUNK con bulk_update de las columnas que cambian, un solo now por lote; desaparece _recalculate_ids)",
+  "garage/models.py (B2a, sin esquema: Ride.clean_ride con bike_ids y sources opcionales, _owns_bike y _active_sources, para validar un lote sin consultas)",
+  "garage/services/usage.py (B3: reconstrucción por trozos de RIDE_CHUNK = 200 salidas en orden de pk, con .only() y FOR UPDATE por trozo; rebuild_rides_locked marca el uso como inicializado sólo si reconstruye todas las salidas del dueño; B8: sólo el comentario de RIDE_CHUNK)",
+  "garage/services/statistics.py (B3: lee de ItemUsage sólo item_id, ride_id, bike_id, started_at, distance_m, moving_time_s y elevation_gain_m)",
+  "garage/importers/fit.py (B4: MAX_DECODE_UNITS = 1.500.000 contado durante la decodificación —campos y bytes de cada mensaje de datos, trabajo de resolución de la definición (resolution_units), 2 por mensaje de datos y 3 por definición—; pasado el presupuesto, fit_resource_limit; TypeError y KeyError de fitdecode, fit_decode_error; PARSER_VERSION sin cambios)",
+  "garage/photos.py (B5: draft de las JPEG, orientación leída después de load(), resize a un tamaño calculado y close() del original; mismas dimensiones y orientación que en b8401e6)",
+  "garage/services/photos.py (B5: _limits() antes de leer la imagen y process_photo dentro de _storage(): sin almacenamiento no se procesa)",
+  "garage/views.py, garage/history_views.py, garage/usage_views.py, garage/strava_views.py y garage/category_views.py (B7: @never_cache encima de @login_required en las 30 vistas de D7.1)",
+  "garage/maintenance_forms.py y garage/history_forms.py (B6: NOTES_MAX_LENGTH = 5000, NotesLengthValidator —\\r\\n cuenta como uno— y limit_notes en SpanishWebMixin, sin maxlength; en la corrección de una salida, sólo con «Corregir manualmente», D6.5)",
+  "garage/tests_strava_sources.py (cambia a propósito una prueba: test_gear_link_unlink_and_retire_on_strava exige que retirar en Strava no cambie la salida ni su uso)",
+  "nuevas: garage/tests_strava_gear_cost.py (B1, B2), garage/tests_ride_batch_recalculation.py (B2), garage/tests_usage_memory.py (B3), garage/tests_fit_work_budget.py (B4), garage/tests_photo_cost.py (B5), garage/tests_notes_limit.py (B6), garage/tests_private_cache.py (B7) y garage/test_routes.py (recorrido de rutas con un objeto real por ruta, para B6 y B7; no es una prueba)",
+  "TESTING.md (sección «garage-054»), docs/garage-domain.md (§2, §3, §12 y §16), docs/garage-context.md, docs/garage-data-sources.md («Límites de un FIT — garage-054») y docs/garage-storage.md (B8 y las correcciones de la verificación final)",
+  ".claude/specs/2026-11-26-garage-revision-prod-arreglos-spec.md (nueva; no se editó durante la implementación)",
+  "docs/validation/garage-054.json (este informe)"
+ ],
+ "unchanged_by_design": "migraciones (0001–0013), strava_app/settings*.py, MIDDLEWARE, strava_integration/*, dependencias (fitdecode 0.11.0 y Pillow sin cambiar), los modelos en la base (las notas siguen siendo TextField: el límite es de los formularios, D6.3), el admin, PARSER_VERSION del FIT y la salida de los FIT que se aceptan",
+ "tests": {
+  "full_suite": {
+   "passed": 4850,
+   "subtests_passed": 739,
+   "failures": 0,
+   "errors": 0,
+   "seconds": 1004.4,
+   "last_line": "4850 passed, 739 subtests passed in 1004.40s (0:16:44)",
+   "when": "27 nov 2026, cierre, sobre el árbol final (después de las correcciones de la verificación final); 0 líneas FAILED/ERROR en el registro"
+  },
+  "baseline": "b8401e6 (garage-051-estadisticas): 4502 passed, 728 subtests passed, 0 fallos. garage-054 añade 348 pruebas y 11 subcasos",
+  "runs": {
+   "B1": "4524 passed, 728 subtests passed in 861.14s (0:14:21)",
+   "B3": "4542 passed, 728 subtests passed in 879.36s (0:14:39)",
+   "B2a": "4586 passed, 728 subtests passed in 887.73s (0:14:47)",
+   "B2b": "4615 passed, 728 subtests passed in 963.40s (0:16:03)",
+   "B4": "4646 passed, 739 subtests passed in 1030.17s (0:17:10)",
+   "B5": "4730 passed, 739 subtests passed in 1063.06s (0:17:43)",
+   "B7": "4749 passed, 739 subtests passed in 994.89s (0:16:34)",
+   "B6": "4850 passed, 739 subtests passed in 1063.20s (0:17:43)",
+   "B8": "4850 passed, 739 subtests passed in 1032.39s (0:17:12)",
+   "final": "4850 passed, 739 subtests passed in 1004.40s (0:16:44)",
+   "note": "una suite completa al cerrar cada bloque, en el orden de la spec (B1, B3, B2a, B2b, B4, B5, B7, B6, B8), todas con 0 fallos; nunca dos pytest a la vez. Entre B8 y el cierre sólo cambiaron la prueba de FA-01, el nombre de la de FA-02, dos docs y un comentario de garage/importers/fit.py"
+  },
+  "garage_054_files": "tras las correcciones finales (corrector): tests_ride_batch_recalculation.py + tests_usage_memory.py + tests_fit_work_budget.py, 118 passed y 11 subtests (109,38 s). Verificación final del cambio entero, antes de esas correcciones: tests_private_cache.py + tests_notes_limit.py con la orden de Linux de TESTING.md, 120 passed (25,3 s); tests_photo_cost.py + tests_usage_memory.py, 102 passed (36,65 s); la orden con CPUQuota=10 % de TESTING.md funciona en Linux (6 passed en 44 s con la cuota)",
+  "manage_check": "System check identified no issues (0 silenced). (cierre, settings_test)",
+  "makemigrations_check": "No changes detected; y con la app: No changes detected in app 'garage' (cierre, --check --dry-run, settings_test)",
+  "residual_test_databases": 0,
+  "postgresql": "PostgreSQL 17 (Debian), clúster local desechable 127.0.0.1:55434, base stravagancia_test_018 (settings_test)",
+  "leak_scan": "cierre, sobre todo el cambio (las 689 líneas añadidas del diff frente a b8401e6 y los archivos sin seguimiento, incluidos la spec y este informe), contando sin imprimir valores: rutas de usuario, identidades y direcciones de correo, IP distintas de 127.0.0.1, cadenas hexadecimales de 32 o más caracteres, dominios, nombres de máquina y archivos de entorno: 0 en todos. Las únicas credenciales son las sintéticas de prueba que ya documenta TESTING.md. Aparte, las cifras de capacidad del plan de alojamiento de FA-04 siguen en la spec y en TESTING.md (decidido: se dejan); este informe no las repite",
+  "lint": "no hay linter en el entorno de pruebas (pyflakes, ruff y flake8 no están instalados): py_compile y una búsqueda de imports sin usar con ast sobre los archivos tocados, sin hallazgos"
+ },
+ "mutation_checks": {
+  "method": "cada regla nueva o cambiada se rompió a mano, una a una, ejecutando sólo las pruebas que la cubren (sin -x) y restaurando el archivo con comprobación byte a byte (cmp o sha256). Las supervivientes se anotan como equivalentes o se convirtieron en pruebas nuevas. Scripts y salidas, fuera del repo",
+  "by_block": {
+   "B1": "13/13 (incluidas las dos lecturas de la mutación 2 de la spec: recalcular sólo al retirar y sólo al quitar la retirada)",
+   "B3": "26/29; las 3 supervivientes son equivalentes. Corrección de la revisión: 7/8, 1 equivalente (las mutaciones de la regla de marcado, M1–M3, sobrevivían a 937 pruebas antes de la prueba nueva)",
+   "B2a": "29/31; las 2 supervivientes son equivalentes. Corrección de la revisión: 4/4",
+   "B2b": "35/38; las 3 supervivientes son equivalentes (incluidas las 14 de §6 de la spec)",
+   "B4": "implementación 18/18; ronda 1 15/15; ronda 2 39/39; ronda 3 32/32 (19/19 nuevas)",
+   "B5": "17/17 detectadas de 20 ejecutadas; 3 equivalentes (p. ej. quitar draft en la JPEG de 12 MP, como dice la spec). Corrección de la revisión: 5/6, 1 equivalente",
+   "B7": "73/73 (quitar @never_cache de cada una de las 30 vistas, ponerlo debajo de @login_required en cada una, y las de los POST y del mapa de objetos)",
+   "B6": "16/16",
+   "B8": "0/0: sólo documentación y un comentario; no hay regla que romper",
+   "final_fix": "FA-01 4/4 en la prueba corregida (quitar o invertir el desempate por id en el lote y en el camino por salida); la quinta, invertir la recencia en el lote, la detectan otras 21 pruebas del mismo archivo: 5/5 con el archivo entero. La comprobación independiente repitió 10/10 ejecuciones detectadas"
+  },
+  "total": "implementación: 227/238 detectadas, y las 11 supervivientes son equivalentes (3 en B3, 2 en B2a, 3 en B2b y 3 en B5); correcciones de las revisiones: 102/104, con 2 equivalentes (sumando las ejecuciones de cada ronda de B4, que repiten algunas de la anterior); verificación final: 5/5 (FA-01)"
+ },
+ "manual_check": {
+  "method": "medidas fuera de la suite, con scripts, plugins de pytest y un envoltorio del entorno aislado de pruebas, todos fuera del repo; datos sintéticos. La cuota es systemd-run --user --scope con CPUQuota=10 % (como la sección garage-054 de TESTING.md): en B2 y B4 se aplica con systemctl --user set-property --runtime sólo alrededor de la llamada medida (los datos se construyen sin cuota); en B5, a todo el proceso medidor y sus hijos. La cuota no limita PostgreSQL: es una emulación sin latencia de base. Medido el 27 nov 2026 en el cierre, sobre el árbol final, sin otro pytest en marcha, salvo donde se dice otro origen",
+  "B2_gear_350_rides": {
+   "what": "un gear con 350 salidas: vincular, cambiar de bici y desvincular (pruebas de garage/tests_strava_gear_cost.py con 350 salidas en vez de 40)",
+   "with_quota": "vincular 47 consultas, 2,59 s de pared (0,262 s de CPU; el lote 1,56 s y 0,154 s); cambiar de bici 49 consultas, 3,23 s (0,333 s; el lote 1,92 s y 0,195 s); desvincular 43 consultas, 2,68 s (0,270 s; el lote 1,97 s y 0,199 s)",
+   "without_quota": "47, 49 y 43 consultas; 0,31, 0,41 y 0,35 s de pared",
+   "per_ride_with_quota": "la operación entera, 7,4–9,2 ms de pared por salida; el lote, 4,5–5,6 ms de pared y 0,44–0,57 ms de CPU por salida",
+   "rides_to_60_s": "extrapolando linealmente con la cuota y sin latencia de base, unas 6.500 salidas en el gear para cambiar de bici (la más cara) y unas 8.100 para vincular",
+   "target": "spec B2 §5: ≤ 70 consultas y ≤ 15 s con la cuota; antes de garage-054, 20.685 consultas y 61–69 s (medida de la spec). Cumple",
+   "earlier": "medida de B2b (fuera del repo, measure-final.txt): 47 y 49 consultas, 2,46 y 3,30 s con la cuota; con 40 salidas, 38 y 39 consultas y 0,37–0,40 s"
+  },
+  "B3_memory": {
+   "what": "pico de tracemalloc (memoria de Python, no el RSS) con 1.000 salidas y 6 piezas, en las pruebas de garage/tests_usage_memory.py, sin cuota",
+   "result": "Estadísticas 8,9 MiB y reconstrucción completa 19,4 MiB (umbral de las pruebas: 30 MiB); antes del arreglo, en b8401e6, 78,5 y 88,0 MiB (medido por las mismas pruebas en B3). La reconstrucción crece un poco con el histórico: 17,76 MiB con 300 salidas, 19,40 con 1.000 y 20,30 con 1.400 (verificación final)"
+  },
+  "B4_fit": {
+   "what": "parse_fit con la cuota, archivos sintéticos de garage/tests_fit_work_budget.py y de la verificación final de B4 (presupuesto 1.500.000 unidades)",
+   "reference": "salida de 9 h a 1 Hz, 25 campos, una vuelta cada 5 min y 3 sesiones (1.720.551 B, 1.135.919 unidades): aceptada en 20,3 y 20,1 s de pared (2,04 y 2,02 s de CPU)",
+   "cut_24h": "la misma de 24 h (4.587.771 B): rechazada con fit_resource_limit en 26,7 s (2,68 s de CPU)",
+   "review_file": "el archivo de la revisión, registros de 255 campos de 1 byte hasta MAX_FILE_BYTES (15.728.453 B): rechazado en 25,8 s (2,59 s de CPU); en b8401e6 se aceptaba tras 35,3 s de CPU (medida de la revisión; unos 350 s con el factor 10 de la spec, no medido con la cuota)",
+   "worst_shape": "la forma más cara encontrada, definiciones de 255 × hr.event_timestamp_12: el archivo más caro que se acepta (4.481.889 B, 1.499.778 unidades) tarda 38,0 s (3,81 s de CPU, unas 1,87 veces la referencia); hasta los topes (15.728.466 B) se rechaza en 37,4 s (3,75 s de CPU)",
+   "hours_that_fit": "a 1 Hz, comprobado al segundo con parse_fit (verificación final, sin cuota): salidas de las pruebas, 11,88 h con 25 campos y 20,77 h con 12; formas tipo ciclocomputador, E 12,48 h, G 10,85, H 8,43, Q 7,95, R 6,57 y K 5,30 (B4F-01)",
+   "not_measured": "las tres vistas con la cuota (sólo parse_fit; la verificación final probó las vistas sin cuota)"
+  },
+  "B5_photo_24mp": {
+   "what": "process_photo de b8401e6 frente al de garage-054, JPEG sintéticas de 6.000 × 4.000 (lisa 375.628 B, con textura 2.859.904 B, con ruido 9.076.041 B), un proceso nuevo por medida, todo con la cuota; pico = crecimiento del VmHWM",
+   "result": "lisa: 3,9 s y +318 MB antes, 2,0 s y +51 MB ahora; con textura: 5,4–5,5 s y +318 MB antes, 3,4–3,5 s y +53–54 MB ahora; con ruido: 5,8 s y +318 MB antes, 4,0 s y +53 MB ahora. CPU, de 0,39–0,59 s a 0,20–0,40 s. Misma salida, 2.000 × 1.333",
+   "not_measured": "otros formatos con la cuota (sus picos de memoria, en la verificación final); la subida completa con un almacenamiento real"
+  },
+  "B1_B6_B7": "sin medida con la cuota: B1 se fija por número de consultas en las pruebas (un cambio del gear en Strava cuesta como mucho 12 consultas más que sincronizar sin cambios y no toca ninguna salida); B6 y B7 no cambian el coste"
+ },
+ "deviations": [
+  "B1: la instantánea de las salidas incluye updated_at y el pk, field_provenance y updated_at de cada ItemUsage (más estricta que la de la revisión); la prueba del corte exige (0, True). refresh_gear deja de leer el «retirada» anterior: una sincronización sin cambios pasa de 27 a 26 consultas.",
+  "B3: la procedencia de la prueba de memoria usa los 21 campos de RIDE_FIELDS (la spec decía 27, que validate_provenance no admite). _rebuild_ids_locked lee primero, sin bloqueo, los ids del dueño en orden de pk y bloquea por trozos. Medido antes del arreglo: 78,5 MiB en Estadísticas y 88,0 MiB en la reconstrucción con 1.000 salidas (la spec esperaba unos 70 y 65).",
+  "B2a: Ride.clean no se parte en dos métodos, para conservar el orden de las claves de error; decode_manual corre después de la consulta de fuentes (en ese camino de error, una consulta más); las fuentes cargadas se vuelven a filtrar en memoria con los predicados de la consulta.",
+  "B2b: _recalculate_rides vive en rides.py; los ids se ordenan en Python y el lote lee usage.RIDE_CHUNK en cada llamada; se escriben todas las columnas concretas de Ride que cambian, no sólo RIDE_FIELDS; un solo now por lote. El corte «en mitad del bulk_update» se simula parcheando QuerySet.bulk_update.",
+  "B4: además de TypeError, el KeyError de fitdecode es fit_decode_error (ronda 2 de B4; la spec, D4.4 y C-10, dice que no se captura: FA-05). El recuento final es más amplio que D4.1 por las tres rondas de revisión: 2 unidades por mensaje de datos, 3 por definición, y el trabajo de resolución de subcampos, componentes y tuplas escaladas. Con él caben unas 11,9 h a 1 Hz con 25 campos (la spec decía unas 12) y unas 20,8 h con 12 (la spec decía unas 23).",
+  "B4: los FIT de las pruebas cuestan unos 65 s de CPU (31 pruebas y 11 subcasos), no los 20 s que estimaba la spec; sin marcador de lentas, como pide la spec.",
+  "B5: image.close() tras el resize libera los píxeles del original (sin él, picos de +84 a +309 MB); el umbral de la JPEG de 12 MP es 100 MB en vez de 120 (medido 82). La mutación 5 de la spec no ocurre tal cual: la detectan dos pruebas nuevas. La prueba de memoria se salta donde no existe /proc/self/status (macOS).",
+  "B7: el recorrido cubre 83 rutas (la spec pide al menos 60); una prueba de más exige no-store también en la redirección al login, salvo en las 9 vistas que lista §2.",
+  "B6: ManualRideForm limita las notas salvo con notes_checked_in_clean; RideCorrectionForm las comprueba en clean() sólo con «Corregir manualmente». El fixture de las pruebas hace vencida por calendario la regla de una pieza para que posponer muestre su formulario.",
+  "B8: el presupuesto del FIT va en su propia sección fechada de docs/garage-data-sources.md; el 404 de un objeto ajeno sale sin no-store (es un Http404 que se lanza, no pasa por @never_cache); la memoria de la reconstrucción crece un poco con el histórico (unos 2–3 KB por salida), no queda acotada sólo por el trozo.",
+  "Verificación final: la prueba de memoria de B3 se renombró a test_full_rebuild_peak_memory_stays_low_with_a_long_history (FA-02), como ya decía la spec."
+ ],
+ "open_notes": [
+  "No verificado: la CPU, la memoria y la latencia reales de producción. Las medidas con CPUQuota=10 % son una emulación sin la latencia de la base (la cuota no limita PostgreSQL); tracemalloc mide la memoria de Python, no el RSS; no se midió cómo se reinicia la instancia ni la corrida opcional de RSS con 3.085 salidas (B3).",
+  "No verificado: ningún FIT real, ni del dueño ni de un Edge 840. Las formas «tipo ciclocomputador» son supuestos del verificador; no se ha confirmado que un Edge 840 escriba gps_metadata a 1 Hz ni hrv cada segundo, ni el intervalo de la grabación inteligente. Sólo fitdecode 0.11.0. Hay que previsualizar los FIT reales más largos del dueño antes de prod (garage-052).",
+  "No verificado: la forma de definiciones de muchos componentes (hr.event_timestamp_12) cuesta 1,83–1,90 veces la referencia y ninguna prueba la cubre (B4F-03, pendiente).",
+  "No verificado: un bucket real de fotos (garage-010). La prueba de memoria de fotos se salta fuera de Linux (lee /proc).",
+  "No verificado: lo que hace cada navegador con la caché de «Atrás» (bfcache) ante no-store; el cliente de pruebas sólo ve la cabecera. Tampoco lo que envía un navegador real en los formularios de notas (las pruebas rellenan cada formulario desde el HTML renderizado).",
+  "No verificado: Strava real enviando «retired» (ninguna prueba hace HTTP real) ni dos sincronizaciones reales a la vez bajo el bloqueo del dueño; la concurrencia de B2 y B3 sólo se probó con hilos sobre el PostgreSQL local.",
+  "No verificado: la cuota real de la base de producción, y si alguna nota ya guardada (importada de ProBikeGarage o en la demo local) pasa de 5.000 caracteres: con P2 (a) habría que acortarla para editar ese objeto.",
+  "No verificado: la orden de macOS (tools/handoff/garage_test_pg.py run) ni la suite en macOS; todo se ejecutó en Linux. No hay linter en el entorno de pruebas (pyflakes, ruff y flake8 no están): sólo py_compile y una búsqueda de imports sin usar con ast.",
+  "Pendientes de la verificación final: B4F-01 y la parte de modelo de coste de B4F-03 (decide quien orquesta o el dueño, con P3), FA-04 y FA-05. FA-03 queda resuelto con este informe. Decidido por quien orquesta el 27 nov, después del cierre: B4F-01 va al repaso garage-052 con los FIT reales del dueño; B4F-03 queda como límite conocido, sin más términos en el recuento ni prueba de CPU de margen estrecho; FA-04 se deja, porque el README público ya dice dónde corre el servicio y la capacidad de ese plan es pública; FA-05 y los demás desfases quedan corregidos en la sección «Implementación y verificación final» de la spec.",
+  "Desfases de la spec, que no se editó (decide quien orquesta): D3.2 dice que la memoria de la reconstrucción queda acotada por el trozo (crece unos 2–3 KB por salida; B8-R1-04); D4.4 y C-10 dicen que KeyError no se captura (FA-05); la tabla de B8 y P3 dicen unas 12 h con 25 campos y unas 23 h con 12 (medido: 11,9 y 20,8 h); el recuento final del FIT es más amplio que D4.1 (rondas de B4); las «unos 20 s» de CPU de las pruebas del FIT son unos 65 s.",
+  "Nota del comprobador, no un hallazgo: en docs/garage-data-sources.md, la primera forma tipo ciclocomputador (12,5 h con 25 campos) cabe más que la salida de las pruebas (11,9 h, también 25 campos) porque sus campos cuestan menos por registro; una aclaración «con campos distintos» evitaría que se lea como contradicción.",
+  "Commit y push de la rama garage-054-revision-prod el 28 nov 2026, a petición del dueño. Sin fusionar: el merge, sólo cuando él lo pida."
+ ],
+ "pending_user_check": "en el repaso garage-052: (1) previsualizar los FIT reales más largos del dueño frente al presupuesto de 1.500.000 unidades (B4F-01: formas tipo ciclocomputador con Connect IQ, hrv cada segundo o gps_metadata se rechazan entre unas 5,3 y 8 h a 1 Hz); si alguno se rechaza, decidir P3 (b) o (c); (2) revisar P1 (tope de píxeles de PNG y WebP, con garage-010) y P2 (una nota guardada de más de 5.000 caracteres hay que acortarla al editar); (3) FA-04 ya está decidido: se deja",
+ "adversarial_review": {
+  "method": "por bloque, un revisor independiente sin el contexto de la implementación y un corrector que intenta refutar cada hallazgo reproduciéndolo antes de arreglarlo; B4 pasó tres rondas. Después, verificación final independiente de B4 y del cambio entero, corrección y comprobación de las correcciones por otro agente",
+  "by_block": {
+   "B1": {
+    "rounds": 1,
+    "findings": []
+   },
+   "B3": {
+    "rounds": 1,
+    "findings": [
+     {
+      "id": "B3-R1-01",
+      "severity": "menor",
+      "verdict": "corregido",
+      "summary": "ninguna prueba fijaba la regla de marcado de rebuild_rides_locked (recuento de salidas del dueño == len(plans)); tres mutaciones de la regla sobrevivían a 937 pruebas",
+      "test": "test_a_touched_rebuild_marks_only_when_it_rebuilds_every_ride_of_the_owner"
+     },
+     {
+      "id": "B3-R1-02",
+      "severity": "menor",
+      "verdict": "corregido",
+      "summary": "D3.2 dice que cada trozo carga sólo sus fuentes y ninguna prueba lo fijaba",
+      "test": "test_each_rebuild_chunk_reads_only_its_rides (ampliada: 3 SELECT de fuentes, cada uno con las salidas de su trozo, en las tres entradas)"
+     }
+    ]
+   },
+   "B2a": {
+    "rounds": 1,
+    "findings": [
+     {
+      "id": "B2a-R1-01",
+      "severity": "menor",
+      "verdict": "corregido",
+      "summary": "_recalculate leía los vínculos de gear aunque la bici estuviera corregida a mano: una consulta más por salida respecto a b8401e6",
+      "test": "test_a_bike_corrected_by_hand_never_reads_the_gear_links[False|True]"
+     }
+    ]
+   },
+   "B2b": {
+    "rounds": 1,
+    "findings": []
+   },
+   "B4": {
+    "rounds": 3,
+    "findings": [
+     {
+      "id": "B4-R1-01",
+      "severity": "bloqueante",
+      "verdict": "corregido",
+      "summary": "una definición que repite un campo con subcampos (event.data) costaba unos 111 µs por unidad: un archivo de 1,3 MB dentro del presupuesto se aceptaba tras 167 s de CPU",
+      "fix": "cada mensaje de datos cuenta también los recorridos de subcampos y los elementos de array que recorren sus componentes"
+     },
+     {
+      "id": "B4-R2-01",
+      "severity": "importante",
+      "verdict": "corregido",
+      "summary": "los mensajes que contaban 0 unidades sólo los acotaba MAX_FRAMES: unos 2,4 s de CPU sin contar",
+      "fix": "DATA_MESSAGE_UNITS = 2 y DEFINITION_UNITS = 3; cada campo de referencia cuenta 6 recorridos"
+     },
+     {
+      "id": "B4-R2-02",
+      "severity": "menor",
+      "verdict": "corregido",
+      "summary": "un KeyError de fitdecode (field_description con un fit_base_type_id desconocido) seguía dando un 500 en la previsualización",
+      "fix": "KeyError de fitdecode, fit_decode_error; uno nuestro sigue sin capturarse (test_a_key_error_of_our_own_code_is_not_swallowed)"
+     },
+     {
+      "id": "B4-R3-01",
+      "severity": "bloqueante",
+      "verdict": "corregido",
+      "summary": "campos de muchos componentes declarados como byte de 1 byte no contaban: un archivo de 706 KB se aceptaba tras 8,0–8,9 s de CPU, 4,2 veces la referencia",
+      "fix": "un byte[1] cuenta como tupla, y cada componente de una tupla, al menos 2 elementos"
+     },
+     {
+      "id": "B4-R3-02",
+      "severity": "importante",
+      "verdict": "corregido",
+      "summary": "los arrays de un campo conocido costaban 2,4–3,6 µs por unidad: un archivo de 11,6 MB se aceptaba tras 5,06 s, 2,53 veces la referencia",
+      "fix": "una unidad por cada 8 valores de las tuplas que fitdecode escala, más 2 por tupla"
+     }
+    ]
+   },
+   "B5": {
+    "rounds": 1,
+    "findings": [
+     {
+      "id": "B5-R1-01",
+      "severity": "menor",
+      "verdict": "corregido (más amplio de lo informado)",
+      "summary": "la orientación se leía antes de image.load(): un PNG con la orientación detrás de los píxeles salía con 1 px de diferencia, y los pequeños o de paleta, sin girar",
+      "test": "test_a_png_oriented_after_its_pixels_is_oriented_and_sized_as_today (6 casos)"
+     },
+     {
+      "id": "B5-R1-02",
+      "severity": "menor",
+      "verdict": "corregido (prueba nueva)",
+      "summary": "ninguna prueba comprobaba que draft no decodifica por debajo de MAX_LONG_EDGE",
+      "test": "test_a_drafted_jpeg_keeps_todays_detail (6000×4000 y 4000×4000)"
+     }
+    ]
+   },
+   "B7": {
+    "rounds": 1,
+    "findings": []
+   },
+   "B6": {
+    "rounds": 1,
+    "findings": []
+   },
+   "B8": {
+    "rounds": 1,
+    "findings": [
+     {
+      "id": "B8-R1-01",
+      "severity": "menor",
+      "verdict": "corregido",
+      "summary": "garage-domain.md §2 decía que toda respuesta con sesión lleva no-store; el 404 de un objeto ajeno sale sin él"
+     },
+     {
+      "id": "B8-R1-02",
+      "severity": "menor",
+      "verdict": "corregido",
+      "summary": "TESTING.md decía que ninguna página con notas lleva maxlength; montar pieza y posponer conservan el suyo (500 y 200)"
+     },
+     {
+      "id": "B8-R1-03",
+      "severity": "menor",
+      "verdict": "corregido",
+      "summary": "la orden de las medidas con la CPU limitada no servía en Linux (el helper lleva rutas fijas de macOS); TESTING.md da ahora la orden de Linux"
+     },
+     {
+      "id": "B8-R1-04",
+      "severity": "menor",
+      "verdict": "corregido en docs y en el comentario de usage.py; la spec (D3.2) sigue igual",
+      "summary": "garage-domain.md §12 decía que la memoria de la reconstrucción queda acotada por el trozo; medida, crece un poco con el histórico"
+     }
+    ]
+   }
+  },
+  "final_verification": {
+   "method": "dos verificadores independientes sin el contexto de la implementación: uno de B4 a fondo (presupuesto del FIT, formas reales y hostiles, las tres vistas) y otro del cambio entero sin B4; después un corrector que reprodujo cada hallazgo antes de tocarlo y un comprobador independiente de las correcciones. Sólo el corrector editó la rama",
+   "counts": "B4: 3 hallazgos; cambio entero: 5. Corregidos 4 (FA-01, FA-02, B4F-02 y B4F-03 en su texto), refutados 0, pendientes 5 (B4F-01, B4F-03, FA-03, FA-04, FA-05). Comprobación de las correcciones: 0 hallazgos",
+   "findings": [
+    {
+     "id": "B4F-01",
+     "severity": "importante",
+     "kind": "límite conocido",
+     "verdict": "pendiente: decisión [052] D4.2 (P3), para quien orquesta o el dueño en garage-052",
+     "summary": "salidas con forma de ciclocomputador (registros de 25–35 campos más Connect IQ, hrv cada segundo o gps_metadata cada segundo) se rechazan por debajo de 8 h a 1 Hz: Q 7,95 h, R 6,57 h, K 5,30 h (comprobado al segundo con parse_fit)",
+     "reproduced": "en una copia del árbol y en la rama: la CPU del archivo más largo que se acepta en cada forma es 1,33–1,45 veces la referencia, coherente con la lógica de D4.2; sólo la opción (c), no decodificar los record, lo evita sin subir la CPU. Ningún FIT real probado"
+    },
+    {
+     "id": "B4F-02",
+     "severity": "menor",
+     "kind": "documentación",
+     "verdict": "corregido",
+     "summary": "garage-context.md daba 11,9 h (25 campos) y 20,8 h (12 campos) como lo que cabe a 1 Hz, sin decir que son las salidas sintéticas de las pruebas"
+    },
+    {
+     "id": "B4F-03",
+     "severity": "menor",
+     "kind": "límite conocido",
+     "verdict": "texto corregido; el modelo de coste, pendiente (decide quien orquesta)",
+     "summary": "las definiciones de campos con muchos componentes (hr.event_timestamp_12, raw_bbi.data) cuestan 2,3–2,5 µs por unidad, 1,83–1,90 veces la referencia: por debajo del factor 2 de las pruebas, pero ninguna prueba cubre esa forma y el margen es estrecho para una prueba de CPU"
+    },
+    {
+     "id": "FA-01",
+     "severity": "importante",
+     "kind": "defecto de prueba",
+     "verdict": "corregido",
+     "summary": "test_two_sources_observed_at_the_same_instant_are_ordered_like_the_per_ride_path fallaba al azar (~1 de cada 21 ejecuciones; 7 de 120 medidas): dependía de que uuid4 diera un pk mayor que otro pk aleatorio"
+    },
+    {
+     "id": "FA-02",
+     "severity": "menor",
+     "kind": "documentación",
+     "verdict": "corregido (prueba renombrada)",
+     "summary": "la spec daba por renombrada la prueba de memoria de B3, que seguía con un nombre que contradice la documentación (la memoria crece un poco con el histórico)"
+    },
+    {
+     "id": "FA-03",
+     "severity": "menor",
+     "kind": "documentación",
+     "verdict": "pendiente al cerrar la corrección; lo resuelve este informe",
+     "summary": "TESTING.md remitía a docs/validation/garage-054.json, que no existía; las medidas de B2 con 350 salidas sólo estaban fuera del repo"
+    },
+    {
+     "id": "FA-04",
+     "severity": "menor",
+     "kind": "repo público",
+     "verdict": "decidido por quien orquesta el 27 nov: se deja; el README público ya dice dónde corre el servicio y la capacidad de ese plan es pública",
+     "summary": "la spec nueva y algunas frases de los docs describen la capacidad del despliegue y con qué peticiones se agota. Garage no está desplegado: no es un fallo vivo"
+    },
+    {
+     "id": "FA-05",
+     "severity": "menor",
+     "kind": "documentación",
+     "verdict": "pendiente: sólo la spec está desfasada (D4.4 y C-10); el código, los docs y las pruebas coinciden",
+     "summary": "la spec dice que KeyError no se captura, pero desde la ronda 2 de B4 un KeyError de fitdecode es fit_decode_error (con prueba)"
+    }
+   ],
+   "fixed": [
+    "FA-01: la prueba de desempate ya no depende de uuid4. El FIT posterior se crea con el pk inmediatamente mayor que el del primero: uuid.UUID(int=first.pk.int + 1), con patch.object(ActivitySource._meta.pk, '_get_default', ...) aplicado sólo a esa llamada a import_fit_session. Se quitó el bucle de 20 intentos y la prueba comprueba later.pk == larger. Antes del cambio, con un plugin de scratch que da pk descendentes (lo que el azar produce en ~5 % de las ejecuciones), la prueba antigua falla siempre en la línea 675 (assert None is not None); después pasa. Además, 120 repeticiones de la prueba corregida con uuid4 real: 120 pasan, frente a los 7 fallos de 120 que midió el verificador.",
+    "FA-02 y la tarea fija: la prueba se llama ahora test_full_rebuild_peak_memory_stays_low_with_a_long_history (garage/tests_usage_memory.py:143). El nombre viejo no aparecía en TESTING.md, en docs/ ni en comentarios; sólo en la spec, como «antes …», y la spec no se ha tocado. La prueba pasa (1 passed, 7,05 s).",
+    "B4F-02: en docs/garage-context.md, 11,9 h y 20,8 h quedan atribuidas a las salidas sintéticas de las pruebas (sólo registros a 1 Hz y vueltas), con el ejemplo de que con más mensajes caben menos horas (unas 8 h con 31 campos por registro, 3 de Connect IQ y hrv cada segundo). En docs/garage-data-sources.md, un párrafo nuevo con las horas que caben en las formas tipo ciclocomputador que he reproducido en la rama, todas comprobadas al segundo con parse_fit: E 12,48 h, G 10,85, H 8,43, Q 7,95, R 6,57 y K 5,30. Dice también que no se ha comprobado qué mensajes escribe el Edge 840 ni con qué frecuencia.",
+    "B4F-03 (sólo el texto): en docs/garage-data-sources.md, «hasta unos 2,3 µs por unidad, unos 3,5 s… unos 35 s» pasa a «hasta unos 2,5 µs por unidad (definiciones de muchos campos con muchos componentes, como hr.event_timestamp_12), unos 3,7 s… menos de 2 veces la salida de 9 h… unos 37 s». En el comentario de garage/importers/fit.py, «about 3.5 s» pasa a «about 3.7 s», y se añaden las definiciones de 255 campos de muchos componentes, a 2,3–2,5 µs por unidad. Reproducido en la rama: la forma 2 aceptada más cara cuesta 3,561 s, 1,83 veces la referencia y 2,37 µs por unidad; el archivo hasta los topes se rechaza tras 3,623 s, 1,86 veces. El verificador midió 3,704 s, 1,89 veces y 2,47 µs por unidad."
+   ],
+   "refuted": [],
+   "pending": [
+    "B4F-01",
+    "B4F-03",
+    "FA-03",
+    "FA-04",
+    "FA-05"
+   ],
+   "recheck": "comprobador independiente, en una copia del árbol: 0 hallazgos. La prueba antigua de FA-01 falla con pk descendentes y la nueva pasa (también en lo alto del espacio UUID); 100 repeticiones con uuid4 real, 100 pasan; el archivo entero pasa con pk descendentes y ascendentes (69 y 69); las mutaciones del desempate, 10/10 ejecuciones detectadas. El renombrado de FA-02 sólo cambia el nombre (ast igual). Las horas de B4F-02 se repitieron al segundo (A 20,77 h, B 11,88, E 12,48, G 10,85, H 8,43, Q 7,95, R 6,57, K 5,30) y las cifras de B4F-03 se sostienen (hasta 2,50 µs por unidad, 1,88–1,90 veces). El cambio de garage/importers/fit.py es sólo de comentarios (ast igual)",
+   "other_checks": [
+    "B2, equivalencia en casos que la suite no construye (copia del árbol): 14 pasan; el lote deja lo mismo que el camino salida a salida en vincular, cambiar, desvincular y vincular a la bici retirada, con RIDE_CHUNK de 200, 2 y 1, incluidas una corrección manual a NULL, una segunda fuente Strava de otro gear, una fila de Ride desfasada, un FIT retirado más reciente y la salida de otro dueño en la lista",
+    "B5, process_photo de b8401e6 frente al nuevo: 894 casos (JPEG, PNG y WebP en todos los modos, orientaciones 1–8 y raras, tamaños límite) con las mismas dimensiones y el mismo modo y una diferencia media de píxel de 4 o menos; 16 entradas rotas o no admitidas dan el mismo código y mensaje que antes",
+    "B5, margen de memoria (VmHWM, 3 procesos nuevos por caso, sin variación): JPEG 24 MP 51/100 MB, JPEG 12 MP 82/100, PNG RGB 25 MP 150/220, PNG RGBA 12 MP 128/170, PNG RGBA 25 MP 246/320, WebP RGBA 16 MP 296/360, paleta 25 MP 294/330",
+    "B3, pico de tracemalloc de rebuild_usage con 6 piezas: 17,76 MiB con 300 salidas, 19,40 con 1.000 y 20,30 con 1.400 (unos 2,4 KB por salida, como dice docs/garage-domain.md §12)",
+    "B7, recorrido estático: toda vista con @login_required en garage/*views*.py lleva @never_cache, ninguna dos veces; B6: las 22 + 4 rutas con notas coinciden con los formularios que tienen notas",
+    "B4, las tres vistas (previsualización, ejecución y reanudación) responden 200 con el mensaje correcto ante el presupuesto y ante TypeError y KeyError de fitdecode, no escriben nada y el trabajo sigue en pausa; un TypeError, KeyError, AssertionError, ValueError u OverflowError del código propio sale sin convertir",
+    "orden de bloqueos: link_gear y separate_source bloquean primero al dueño; ninguna escritura de Ride ni select_for_update ocurre sin ese bloqueo; un corte entre trozos lo deshace todo, también el vínculo"
+   ]
+  }
+ }
+}

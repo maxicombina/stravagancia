@@ -181,9 +181,7 @@ def ensure_account(actor, client, *, create=True):
                                 mode=StravaAccount.Mode.ENV, scopes=ENV_SCOPES, connected_at=timezone.now())
         account.full_clean()
         account.save(force_insert=True)
-        touched = set()
-        refresh_gear(owner, athlete.get("bikes"), touched)
-        rebuild_rides_locked(owner, touched)
+        refresh_gear(owner, athlete.get("bikes"))
     return account, athlete
 
 
@@ -364,7 +362,6 @@ def _sync_owner(owner, *, create=True):
         accepted = True
         with transaction.atomic():
             locked = _still_there(_lock_owner(owner), account, create)
-            touched = set()
             changes = {}
             name = _athlete_name(athlete)
             if name and name != account.athlete_name:
@@ -373,8 +370,7 @@ def _sync_owner(owner, *, create=True):
                 changes["revoked_at"] = None  # Strava accepted the token again: the webhook and the hints resume now
             if changes:
                 StravaAccount.objects.filter(pk=account.pk).update(**changes, updated_at=timezone.now())
-            refresh_gear(locked, athlete.get("bikes"), touched)
-            rebuild_rides_locked(locked, touched)
+            refresh_gear(locked, athlete.get("bikes"))
         window = timezone.now() - timedelta(days=SYNC_DAYS)
         for page in range(1, SYNC_MAX_PAGES + 1):
             if page > 1 and deadline.passed():

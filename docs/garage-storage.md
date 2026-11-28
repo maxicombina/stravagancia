@@ -41,6 +41,22 @@ prometer borrado físico inmediato ni deducir de él liberación instantánea de
   proporción conservada, lado mayor hasta 2000 píxeles y límites ya probados.
 - Autorizar destino y propietario antes de acceder al almacenamiento. Nombres
   internos aleatorios; nunca rutas ni nombres de archivo aportados por el cliente.
+- Orden de una subida (garage-054 B5): autorizar el destino y la foto que se
+  sustituye; comprobar la configuración de las cuotas y la del almacenamiento;
+  sólo entonces leer y procesar la imagen; después, reservar y subir. Sin
+  almacenamiento configurado, o con las cuotas mal configuradas, la respuesta
+  es «El almacenamiento de fotos no está disponible.» sin haber leído ni
+  decodificado la imagen, aunque la foto sea inválida. Un destino ajeno sigue
+  siendo «no encontrado» antes de esa comprobación.
+- Procesado con menos memoria (garage-054 B5): una JPEG grande se decodifica ya
+  reducida (a 1/2, 1/4 o 1/8, sin bajar de 2000 píxeles por lado), y una foto
+  RGB, RGBA, L, LA o CMYK sin color transparente se reduce a su tamaño final
+  antes de girarla y convertirla; ese tamaño se calcula sobre la foto ya
+  orientada, así que las dimensiones de salida son las de antes. La paleta y el
+  color transparente (el `tRNS` de PNG) siguen el orden de antes, que conserva
+  el alfa suave. Los píxeles de una foto reducida pueden cambiar un poco.
+  `garage/tests_photo_cost.py` fija el pico de memoria de cada formato en un
+  proceso nuevo.
 - Configuración específica de Garage, sin secretos en vistas, errores, fixtures
   o documentos. Endpoint HTTPS fijo del operador; sin URLs arbitrarias de usuario.
 - Separar backend S3 de servicios de dominio para probar subidas, lecturas,

@@ -284,7 +284,7 @@ def test_manual_corrections_beat_every_source(g):
 # Gear ----------------------------------------------------------------------
 
 @pytest.mark.django_db
-def test_gear_link_unlink_and_retire_rebuild_usage(g):
+def test_gear_link_unlink_and_retire_on_strava(g):
     chain = item(g, "Cadena")
     create_installation(g.owner, item=chain, bike=g.gravel, started_at=at(1) - timedelta(days=60), slot="chain")
     store(g, 80, start=at(14), gear="b1")
@@ -298,14 +298,15 @@ def test_gear_link_unlink_and_retire_rebuild_usage(g):
         "kind": "strava", "source_id": str(strava_source(80).pk), "updated_at": strava_source(80).observations_updated_at.isoformat()}
     assert ride not in pending_rides(g.owner)
     assert list(ItemUsage.objects.filter(ride=ride).values_list("item_id", "bike_id")) == [(chain.pk, g.gravel.pk)]
-    # Retired on Strava: the link stays (old rides used that bike); its rides are recalculated.
+    # Retired on Strava: the link stays (old rides used that bike) and neither the ride nor its usage changes.
+    linked_ride = Ride.objects.filter(pk=ride.pk).values().get()
+    linked_usage = list(ItemUsage.objects.filter(ride=ride).order_by("pk").values())
     with transaction.atomic():
-        locked, touched = _lock_owner(g.owner), set()
-        refresh_gear(locked, [{"id": "b1", "name": "Gravel vieja", "retired": True}], touched)
-        rebuild_rides_locked(locked, touched)
+        refresh_gear(_lock_owner(g.owner), [{"id": "b1", "name": "Gravel vieja", "retired": True}])
     gear.refresh_from_db()
-    ride.refresh_from_db()
-    assert gear.retired and gear.name == "Gravel vieja" and ride.pk in touched and ride.bike_id == g.gravel.pk
+    assert gear.retired and gear.name == "Gravel vieja" and gear.bike_id == g.gravel.pk
+    assert Ride.objects.filter(pk=ride.pk).values().get() == linked_ride
+    assert list(ItemUsage.objects.filter(ride=ride).order_by("pk").values()) == linked_usage
     link_gear(g.owner, gear.pk, None)
     ride.refresh_from_db()
     assert ride.bike_id is None and ride.field_provenance["bike"]["kind"] == "unknown"

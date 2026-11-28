@@ -43,6 +43,25 @@ def _validate_trusted(obj, *, exclude=()):
         raise InventoryWriteError(error.error_dict) from error
 
 
+def _validate_loaded(ride, *, bike_ids, sources):
+    """The batch recalculation's validation (garage-054 D2.3): _validate_trusted(ride, exclude=("owner", "bike"))
+    without a query. bike_ids are this owner's bikes and sources this ride's active sources, loaded under the
+    owner's lock. Only OwnedResource's immutable owner is not checked again: the batch reads the rides filtered
+    by owner and never assigns one. PostgreSQL still enforces every CHECK constraint on the write."""
+    errors = {}
+    try:
+        ride.clean_fields(exclude=("owner", "bike"))
+    except ValidationError as error:
+        errors = error.update_error_dict(errors)
+    try:
+        ride.clean_values()
+        ride.clean_ride(bike_ids=bike_ids, sources=sources)
+    except ValidationError as error:
+        errors = error.update_error_dict(errors)
+    if errors:
+        raise InventoryWriteError(errors)
+
+
 def _mutate(actor, operation):
     try:
         with transaction.atomic():
@@ -81,32 +100,34 @@ def _manual_values(owner, values):
 CLASS_ORDER = {kind: rank for rank, kind in enumerate(SOURCE_KINDS)}
 
 
-def _gear_bike(owner, sources):
-    """Bike linked to the gear of the preferred active Strava source, and that source."""
-    strava = [source for source in sources if source.source_kind == "strava" and source.gear_id]
-    if not strava:
-        return None, None
-    links = dict(StravaGear.objects.filter(owner_id=owner.pk, gear_id__in={source.gear_id for source in strava},
-                                           bike__isnull=False).values_list("gear_id", "bike_id"))
-    for source in strava:
-        if source.gear_id in links:
+def _gear_links(owner, sources):
+    """gear_id → bike_id of this owner's linked gear among the active Strava sources; no query without one."""
+    gear_ids = {source.gear_id for source in sources if source.source_kind == "strava" and source.gear_id}
+    if not gear_ids:
+        return {}
+    return dict(StravaGear.objects.filter(owner_id=owner.pk, gear_id__in=gear_ids, bike__isnull=False)
+                .values_list("gear_id", "bike_id"))
+
+
+def _gear_bike_from(sources, links):
+    """Bike linked to the gear of the preferred active Strava source, and that source (links: gear_id → bike_id)."""
+    for source in sources:
+        if source.source_kind == "strava" and source.gear_id and source.gear_id in links:
             return links[source.gear_id], source
     return None, None
 
 
-def _recalculate(owner, ride, *, rebuild=True, trusted=False):
-    """rebuild=False lets a caller holding the owner lock batch several changes
-    into one rebuild of this ride (garage-031 ride review). trusted=True is the
-    Strava batch path: the owner FK and the bike come from this owner's own rows."""
+def _resolve_ride(ride, sources, links, now):
+    """Pure (garage-054 D2.2): the value and the provenance of every field of RIDE_FIELDS.
+
+    sources are the ride's active sources, the most recent first ("-observations_updated_at", "-id"); links come
+    from _gear_links; now stamps a new manual provenance. The bike is a pk: each caller assigns it.
+    """
     manual = decode_manual(ride.manual_overrides)
-    # trusted: the caller holds this owner's lock, so the owner need not be read again.
-    scope = ActivitySource.objects.filter(owner_id=owner.pk) if trusted else scoped_inventory(owner, ActivitySource)
-    sources = [] if ride._state.adding else list(scope.filter(ride=ride, withdrawn_at__isnull=True)
-                   .order_by("-observations_updated_at", "-id"))
     # Stable sort: class first (FIT measures, Strava fills), most recent within a class.
-    sources.sort(key=lambda source: CLASS_ORDER.get(source.source_kind, len(CLASS_ORDER)))
-    provenance = {}
-    now = timezone.now().isoformat()
+    sources = sorted(sources, key=lambda source: CLASS_ORDER.get(source.source_kind, len(CLASS_ORDER)))
+    values, provenance = {}, {}
+    now = now.isoformat()
     for field in RIDE_FIELDS:
         value = None
         source = None
@@ -130,17 +151,33 @@ def _recalculate(owner, ride, *, rebuild=True, trusted=False):
             provenance[field] = {"kind": source.source_kind if source else "unknown", "source_id": str(source.pk) if source else None,
                                  "updated_at": source.observations_updated_at.isoformat() if source else None}
         elif field == "bike":
-            value, source = _gear_bike(owner, sources)
+            value, source = _gear_bike_from(sources, links)
             provenance[field] = {"kind": "strava" if source else "unknown", "source_id": str(source.pk) if source else None,
                                  "updated_at": source.observations_updated_at.isoformat() if source else None}
         else:
             provenance[field] = {"kind": "unknown", "source_id": None, "updated_at": None}
+        values[field] = (value or "") if field in {"name", "sport_type", "notes"} else value
+    return values, provenance
+
+
+def _recalculate(owner, ride, *, rebuild=True, trusted=False):
+    """rebuild=False lets a caller holding the owner lock batch several changes
+    into one rebuild of this ride (garage-031 ride review). trusted=True is the
+    Strava batch path: the owner FK and the bike come from this owner's own rows."""
+    # trusted: the caller holds this owner's lock, so the owner need not be read again.
+    scope = ActivitySource.objects.filter(owner_id=owner.pk) if trusted else scoped_inventory(owner, ActivitySource)
+    sources = [] if ride._state.adding else list(scope.filter(ride=ride, withdrawn_at__isnull=True)
+                   .order_by("-observations_updated_at", "-id"))
+    # A bike corrected by hand, also to unknown, beats the gear link: then the links are not read (D2.2 keeps the load).
+    links = {} if "bike" in decode_manual(ride.manual_overrides) else _gear_links(owner, sources)
+    values, provenance = _resolve_ride(ride, sources, links, timezone.now())
+    for field, value in values.items():
         if field == "bike" and trusted:
             ride.bike_id = value  # validated below by Ride.clean() against this owner's bikes
         elif field == "bike":
             ride.bike = _bike(owner, value)
         else:
-            setattr(ride, field, (value or "") if field in {"name", "sport_type", "notes"} else value)
+            setattr(ride, field, value)
     ride.field_provenance = provenance
     if trusted:
         _validate_trusted(ride, exclude=("owner", "bike"))  # Ride.clean() rechecks the bike is the owner's
@@ -151,6 +188,48 @@ def _recalculate(owner, ride, *, rebuild=True, trusted=False):
         from .usage import _rebuild_ride_locked
         _rebuild_ride_locked(owner, ride)
     return ride
+
+
+def _recalculate_rides(owner, ride_ids, touched):
+    """Locked batch (garage-054 D2.1): what _recalculate(owner, ride, rebuild=False) does to each of the owner's rides
+    among ride_ids, in a bounded number of queries. The owner's gear links and bikes are read once; then, in pk order
+    and by chunks of usage.RIDE_CHUNK, one read of the rides, one of their active sources and one write. Each ride is
+    resolved with _resolve_ride, validated with _validate_loaded (D2.3) and added to touched: the caller rebuilds their
+    usage once. The write sets the columns that change in some ride of the chunk, the provenance and updated_at, which
+    advances on every recalculated ride as save() did (D2.4). Ride rows are not locked, as before (D2.5): the caller
+    holds the owner's lock, and the rebuild locks the rides in pk order. PostgreSQL enforces every CHECK constraint on
+    the write; a violation rolls back the caller's mutation."""
+    from .usage import _chunks
+    ordered = sorted(set(ride_ids))
+    if not ordered:
+        return
+    links = dict(StravaGear.objects.filter(owner_id=owner.pk, bike__isnull=False).values_list("gear_id", "bike_id"))
+    bike_ids = set(Bike.objects.filter(owner_id=owner.pk).values_list("pk", flat=True))
+    compared = [field.attname for field in Ride._meta.concrete_fields
+                if field.attname not in {"id", "owner_id", "created_at", "updated_at", "field_provenance"}]
+    now = timezone.now()
+    for chunk in _chunks(ordered):
+        rides = list(Ride.objects.filter(owner_id=owner.pk, pk__in=chunk).order_by("pk"))
+        if not rides:
+            continue
+        sources = {}
+        for source in (ActivitySource.objects.filter(owner_id=owner.pk, ride_id__in=[ride.pk for ride in rides],
+                                                     withdrawn_at__isnull=True)
+                       .order_by("ride_id", "-observations_updated_at", "-id")):
+            sources.setdefault(source.ride_id, []).append(source)
+        columns = {"field_provenance", "updated_at"}
+        for ride in rides:
+            before = {column: getattr(ride, column) for column in compared}
+            own = sources.get(ride.pk, [])
+            values, provenance = _resolve_ride(ride, own, links, now)
+            for field, value in values.items():
+                setattr(ride, "bike_id" if field == "bike" else field, value)
+            ride.field_provenance = provenance
+            _validate_loaded(ride, bike_ids=bike_ids, sources=own)
+            columns.update(column for column, value in before.items() if getattr(ride, column) != value)
+            ride.updated_at = now
+            touched.add(ride.pk)
+        Ride.objects.bulk_update(rides, sorted(columns), batch_size=100)
 
 
 def create_manual_ride(actor, /, **values):

@@ -210,8 +210,9 @@ def upload_photo(actor, *, target_model, target_id, source, replace_id=None, sto
     _independent_write()
     target = _target(actor, target_model, target_id)
     _replacement(actor, replace_id, target)
-    processed = process_photo(source)  # Only after authorization; no filenames retained.
+    _limits()  # Refuse before decoding: a photo that cannot be stored is not processed.
     with _storage(storage) as backend:
+        processed = process_photo(source)  # Only after authorization; no filenames retained.
         try:
             blob, previous_id = _reserve(actor, target_model, target_id, processed, replace_id)
         except DatabaseError:

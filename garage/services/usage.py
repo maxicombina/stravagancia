@@ -22,6 +22,10 @@ from .ownership import InventoryNotFound, InventoryWriteError, _lock_owner, get_
 from .usage_profiles import _load_context, _resolve
 from garage.validators import exact_usage_value
 
+# A reconstruction reads its rides and their usages by chunks of this many rides (garage-054 B3): the heavy part (the
+# rides and their usages, with their JSON) is bounded by the chunk; the plans it returns and the ride ids still grow a
+# little with the history. Every chunk stays in the caller's transaction under the owner lock.
+RIDE_CHUNK = 200
 
 @dataclass(frozen=True)
 class RideUsagePlan:
@@ -128,17 +132,13 @@ def _plan_ride(owner, ride, context, sources, existing):
     return plan, inserts, updates, [existing[item_id].pk for item_id in deleted]
 
 
-def _rebuild_locked(owner, rides, *, dry_run=False):
-    """Private batch path: owner/Ride locks and canonical snapshot are mandatory.
+def _chunks(values):
+    for start in range(0, len(values), RIDE_CHUNK):
+        yield values[start:start + RIDE_CHUNK]
 
-    Bulk writes are internal implementation only, never a public free-form API.
-    Fields/IDs derive from the owned resolver and the validated canonical Ride;
-    no user payload or unchecked FK enters these batches. SQL constraints remain
-    active, and any failure rolls back the enclosing domain mutation as well.
-    """
-    if not rides:
-        return ()
-    context = _load_context(owner)
+
+def _rebuild_chunk_locked(owner, rides, context, *, dry_run):
+    """One chunk: the usages and sources of its own rides, their plans and their writes."""
     ride_ids = [ride.pk for ride in rides]
     existing = {}
     for usage in ItemUsage.objects.filter(owner_id=owner.pk, ride_id__in=ride_ids):
@@ -163,6 +163,39 @@ def _rebuild_locked(owner, rides, *, dry_run=False):
                 usage.updated_at = now
             ItemUsage.objects.bulk_update(updates, ["started_at", "bike", "ride_count", "resolution", "field_provenance",
                                                    *USAGE_METRICS, "updated_at"], batch_size=200)
+    return plans
+
+
+def _rebuild_locked(owner, rides, *, dry_run=False, context=None):
+    """Private batch path: owner/Ride locks and canonical snapshot are mandatory.
+
+    Bulk writes are internal implementation only, never a public free-form API.
+    Fields/IDs derive from the owned resolver and the validated canonical Ride;
+    no user payload or unchecked FK enters these batches. SQL constraints remain
+    active, and any failure rolls back the enclosing domain mutation as well.
+    The owner's context is loaded once, or comes from the caller; the usages are
+    read and written by chunks of RIDE_CHUNK rides, none committed on its own.
+    """
+    if not rides:
+        return ()
+    context = _load_context(owner) if context is None else context
+    plans = []
+    for chunk in _chunks(rides):
+        plans.extend(_rebuild_chunk_locked(owner, chunk, context, dry_run=dry_run))
+    return tuple(plans)
+
+
+def _rebuild_ids_locked(owner, ride_ids, *, dry_run=False):
+    """The owner's rides among ride_ids (ids or an id subquery), locked chunk by chunk
+    in pk order and rebuilt with one shared context: never the whole history at once."""
+    ordered = list(Ride.objects.filter(owner_id=owner.pk, pk__in=ride_ids).order_by("pk").values_list("pk", flat=True))
+    if not ordered:
+        return ()
+    context = _load_context(owner)
+    plans = []
+    for chunk in _chunks(ordered):
+        rides = list(Ride.objects.filter(owner_id=owner.pk, pk__in=chunk).select_for_update().order_by("pk"))
+        plans.extend(_rebuild_locked(owner, rides, dry_run=dry_run, context=context))
     return tuple(plans)
 
 
@@ -187,8 +220,7 @@ def _mark_initialized_locked(owner):
 
 def _rebuild_all_locked(owner):
     """Authorized service hook, after its complete domain mutation, inside atomic."""
-    rides = list(Ride.objects.filter(owner_id=owner.pk).select_for_update().order_by("pk"))
-    plans = _rebuild_locked(owner, rides)
+    plans = _rebuild_ids_locked(owner, Ride.objects.filter(owner_id=owner.pk).values("pk"))
     _mark_initialized_locked(owner)
     return plans
 
@@ -232,8 +264,7 @@ def rebuild_usage(actor, /, *, started_from=None, started_to=None, dry_run=False
         stored_rides = usages.filter(stored).values_list("ride_id", flat=True)
         pending = usages.filter(ride__started_at__isnull=True).values_list("ride_id", flat=True)
         ids = set(selected) | set(stored_rides) | set(pending)
-        selected_rides = list(rides.filter(pk__in=ids).select_for_update().order_by("pk"))
-        plans = _rebuild_locked(owner, selected_rides, dry_run=dry_run)
+        plans = _rebuild_ids_locked(owner, ids, dry_run=dry_run)
         if not dry_run and lower is None and upper is None:
             _mark_initialized_locked(owner)
         return UsageRebuildResult(plans, dry_run)

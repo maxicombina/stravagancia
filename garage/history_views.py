@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .history_forms import (HistoryFilterForm, FitPreviewForm, FitExecuteForm, FitResumeForm,
@@ -23,6 +24,7 @@ from .timezones import user_time_zone
 from .views import form_page, show_errors
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET'])
 def history(request):
@@ -44,6 +46,7 @@ def history(request):
                   'runs': runs, 'query': urlencode(data)})
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def fit_preview(request):
@@ -62,6 +65,7 @@ def fit_preview(request):
                   'preview': preview, 'execute_form': execute_form})
 
 
+@never_cache
 @login_required
 @require_POST
 def fit_execute(request):
@@ -98,6 +102,7 @@ def _strava_run(request, run):
                   'run_errors': [{'label': RUN_ERROR_LABELS.get(entry['code'], RUN_ERROR_LABELS['unexpected_failure'])} for entry in run.errors]})
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def import_run(request, pk):
@@ -117,6 +122,7 @@ def import_run(request, pk):
                       for entry in run.errors]})
 
 
+@never_cache
 @login_required
 @require_POST
 def import_cancel(request, pk):
@@ -130,6 +136,7 @@ def import_cancel(request, pk):
     return redirect('garage:history-run', pk=run.pk)
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def bike_batch(request):
@@ -148,6 +155,7 @@ def bike_batch(request):
         'Solo cambia pendientes sin corrección manual de bici. Marcar desconocido expresa una decisión manual y se conserva al reimportar. Queda registrada procedencia manual por campo e instante.')
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def manual_ride(request, pk=None):
@@ -167,6 +175,7 @@ def manual_ride(request, pk=None):
                      'Movimiento, temporizador y transcurrido son independientes. Vacío significa desconocido, cero es conocido. Al editar, elige la acción por campo; mantener conserva también lo marcado explícitamente como desconocido.')
 
 
+@never_cache
 @login_required
 @require_http_methods(['GET', 'POST'])
 def source_withdraw(request, pk):
